@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_HOST, CONF_SCAN_INTERVAL, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -285,6 +286,52 @@ class UniFiControllerConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 NEW_NETWORK = "__new__"
+KID_PRESENCE = "presence"      # Abschnitt im Kinder-Formular (wird flach gespeichert)
+PRESENCE_KEYS = (PERSON_DEVICES, CONF_EXIT_APS, CONF_EXIT_DELAY, CONF_AWAY_DELAY, CONF_SOURCES)
+
+
+def presence_schema(c: Any, d: dict[str, Any], required: bool) -> vol.Schema:
+    """Felder der Anwesenheit – für Personen und (optional) für Kinder."""
+    devs = device_options(c)
+    known = {m for m, _ in devs}
+    # bereits gewählte, dem Controller (noch) unbekannte MACs nicht verlieren
+    devs += [(m, f"{m} – unbekannt") for m in d.get(PERSON_DEVICES, []) if m not in known]
+    aps = ap_options(c)
+    dev_key = vol.Required if required else vol.Optional
+    return vol.Schema({
+        dev_key(PERSON_DEVICES, default=d.get(PERSON_DEVICES, [])): SelectSelector(
+            SelectSelectorConfig(
+                options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
+                multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False)),
+        vol.Optional(CONF_EXIT_APS, default=d.get(CONF_EXIT_APS, [])): SelectSelector(
+            SelectSelectorConfig(
+                options=[SelectOptionDict(value=m, label=n) for m, n in aps],
+                multiple=True, mode=SelectSelectorMode.LIST)),
+        vol.Required(CONF_EXIT_DELAY, default=d.get(CONF_EXIT_DELAY, DEFAULT_EXIT_DELAY)):
+            vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
+        vol.Required(CONF_AWAY_DELAY, default=d.get(CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY)):
+            vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
+        vol.Optional(CONF_SOURCES, default=d.get(CONF_SOURCES, [])): EntitySelector(
+            EntitySelectorConfig(domain=["device_tracker", "binary_sensor"], multiple=True)),
+    })
+
+
+def flatten_presence(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Abschnitt „Anwesenheit“ flach speichern (dieselben Schlüssel wie bei einer Person)."""
+    out = {k: v for k, v in user_input.items() if k != KID_PRESENCE}
+    p = user_input.get(KID_PRESENCE)
+    if isinstance(p, dict):
+        out.update({k: p[k] for k in PRESENCE_KEYS if k in p})
+        out[PERSON_DEVICES] = [str(m).lower() for m in out.get(PERSON_DEVICES) or []]
+    return out
+
+
+def own_tracker(hass: HomeAssistant, entry: ConfigEntry, entity_id: str) -> bool:
+    """Eigene Tracker als Zusatzquelle würden sich selbst bestätigen."""
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    ent = er.async_get(hass).async_get(entity_id)
+    return bool(ent and ent.config_entry_id == entry.entry_id)
 
 
 class KidSubentryFlow(ConfigSubentryFlow):
@@ -318,8 +365,21 @@ class KidSubentryFlow(ConfigSubentryFlow):
                          default=d.get(CONF_FREE_FILTER_CALENDARS, [])):
                 EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
             vol.Optional(CONF_FREE_FILTER, default=d.get(CONF_FREE_FILTER, d.get(KID_NAME, ""))): str,
+            # Anwesenheit über das Handy des Kindes – wie bei einer Person, aber optional
+            vol.Required(KID_PRESENCE): section(
+                presence_schema(self._coordinator(), d, required=False),
+                {"collapsed": not (d.get(PERSON_DEVICES) or d.get(CONF_SOURCES))}),
         })
         return vol.Schema(fields)
+
+    def _presence_errors(self, user_input: dict[str, Any]) -> dict[str, str]:
+        p = user_input.get(KID_PRESENCE) or {}
+        if p.get(CONF_EXIT_DELAY, 0) > p.get(CONF_AWAY_DELAY, 0):
+            return {"base": "exit_longer"}
+        if any(e.startswith("device_tracker.") and own_tracker(self.hass, self._get_entry(), e)
+               for e in p.get(CONF_SOURCES, [])):
+            return {"base": "own_tracker"}
+        return {}
 
     def _default_calendars(self) -> list[str]:
         """Vorschlag: Feiertagskalender, falls vorhanden."""
@@ -349,7 +409,10 @@ class KidSubentryFlow(ConfigSubentryFlow):
                 errors[KID_NAME] = "name_required"
             elif name.lower() in names:
                 errors[KID_NAME] = "name_exists"
+            elif errs := self._presence_errors(user_input):
+                errors = errs
             else:
+                user_input = flatten_presence(user_input)
                 net_id = user_input[KID_NETWORK]
                 try:
                     if net_id == NEW_NETWORK:
@@ -360,8 +423,9 @@ class KidSubentryFlow(ConfigSubentryFlow):
                     import time as _t  # noqa: PLC0415
                     data = {**user_input, KID_NAME: name, KID_NETWORK: net_id, "rev": _t.time()}
                     return self.async_create_entry(title=name, data=data, unique_id=net_id)
+        shown = flatten_presence(user_input) if user_input else {}
         return self.async_show_form(
-            step_id="user", data_schema=self._schema(user_input or {}, self._network_options()),
+            step_id="user", data_schema=self._schema(shown, self._network_options()),
             errors=errors)
 
     async def async_step_reconfigure(
@@ -377,8 +441,11 @@ class KidSubentryFlow(ConfigSubentryFlow):
                 errors[KID_NAME] = "name_required"
             elif name.lower() in others:
                 errors[KID_NAME] = "name_exists"
+            elif errs := self._presence_errors(user_input):
+                errors = errs
             else:
                 import time as _t  # noqa: PLC0415
+                user_input = flatten_presence(user_input)
                 return self.async_update_and_abort(
                     self._get_entry(), sub, title=name,
                     data={**sub.data, **user_input, KID_NAME: name, "rev": _t.time()})
@@ -391,9 +458,9 @@ class KidSubentryFlow(ConfigSubentryFlow):
                               CONF_FREE_CALENDARS: kid.free_calendars,
                               CONF_FREE_FILTER_CALENDARS: kid.free_filter_calendars,
                               CONF_FREE_FILTER: kid.free_filter})
+        shown = flatten_presence(user_input) if user_input else current
         return self.async_show_form(
-            step_id="reconfigure", data_schema=self._schema(user_input or current, None),
-            errors=errors)
+            step_id="reconfigure", data_schema=self._schema(shown, None), errors=errors)
 
 
 class PersonSubentryFlow(ConfigSubentryFlow):
@@ -407,28 +474,9 @@ class PersonSubentryFlow(ConfigSubentryFlow):
                 if s.subentry_type == SUBENTRY_PERSON and sid != except_id}
 
     def _schema(self, d: dict[str, Any]) -> vol.Schema:
-        c = self._coordinator()
-        devs = device_options(c)
-        known = {m for m, _ in devs}
-        # bereits gewählte, dem Controller (noch) unbekannte MACs nicht verlieren
-        devs += [(m, f"{m} – unbekannt") for m in d.get(PERSON_DEVICES, []) if m not in known]
-        aps = ap_options(c)
         return vol.Schema({
             vol.Required(PERSON_NAME, default=d.get(PERSON_NAME, "")): str,
-            vol.Required(PERSON_DEVICES, default=d.get(PERSON_DEVICES, [])): SelectSelector(
-                SelectSelectorConfig(
-                    options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
-                    multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False)),
-            vol.Optional(CONF_EXIT_APS, default=d.get(CONF_EXIT_APS, [])): SelectSelector(
-                SelectSelectorConfig(
-                    options=[SelectOptionDict(value=m, label=n) for m, n in aps],
-                    multiple=True, mode=SelectSelectorMode.LIST)),
-            vol.Required(CONF_EXIT_DELAY, default=d.get(CONF_EXIT_DELAY, DEFAULT_EXIT_DELAY)):
-                vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
-            vol.Required(CONF_AWAY_DELAY, default=d.get(CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY)):
-                vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
-            vol.Optional(CONF_SOURCES, default=d.get(CONF_SOURCES, [])): EntitySelector(
-                EntitySelectorConfig(domain=["device_tracker", "binary_sensor"], multiple=True)),
+            **presence_schema(self._coordinator(), d, required=True).schema,
         })
 
     def _check(self, user_input: dict[str, Any], except_id: str | None) -> dict[str, str]:
@@ -449,11 +497,7 @@ class PersonSubentryFlow(ConfigSubentryFlow):
         return errors
 
     def _is_own_tracker(self, entity_id: str) -> bool:
-        """Eigene Tracker als Zusatzquelle würden sich selbst bestätigen."""
-        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-
-        ent = er.async_get(self.hass).async_get(entity_id)
-        return bool(ent and ent.config_entry_id == self._get_entry().entry_id)
+        return own_tracker(self.hass, self._get_entry(), entity_id)
 
     @staticmethod
     def _data(user_input: dict[str, Any]) -> dict[str, Any]:

@@ -87,6 +87,7 @@ class Person:
     def __init__(self, manager: PresenceManager, subentry: ConfigSubentry) -> None:
         self.manager = manager
         self.subentry_id = subentry.subentry_id
+        self.is_kid = subentry.subentry_type == "kid"   # Entitäten am Gerät „Kind <Name>“
         d = subentry.data
         self.name: str = d[CONF_NAME]
         self.macs: list[str] = [str(m).lower() for m in d.get(CONF_DEVICES) or []]
@@ -208,7 +209,9 @@ class PresenceManager:
     async def async_setup(self) -> None:
         entry = self.coordinator.config_entry
         for sid, sub in entry.subentries.items():
-            if sub.subentry_type == SUBENTRY_PERSON:
+            if sub.subentry_type == SUBENTRY_PERSON or (
+                    sub.subentry_type == "kid"
+                    and (sub.data.get(CONF_DEVICES) or sub.data.get(CONF_SOURCES))):
                 self.persons[sid] = Person(self, sub)
         if not self.persons:
             return

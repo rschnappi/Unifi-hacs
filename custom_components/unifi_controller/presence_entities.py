@@ -19,6 +19,11 @@ from .presence import Person
 
 
 def person_device_info(entry: UniFiConfigEntry, person: Person) -> DeviceInfo:
+    if person.is_kid:   # Anwesenheit eines Kindes hängt am Kinderprofil
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_kid_{person.subentry_id}")},
+            name=f"Kind {person.name}", manufacturer="UniFi Controller Manager",
+            model="Kinderprofil")
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_person_{person.subentry_id}")},
         name=f"Person {person.name}",
