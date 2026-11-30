@@ -27,7 +27,12 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_time, async_track_time_change
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_point_in_time,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -174,6 +179,8 @@ class Kid:
         self._bonus_unsub: Callable[[], None] | None = None
         self._ban_unsub: Callable[[], None] | None = None
         self.listeners: list[Callable[[], None]] = []
+        self._cal_pending = False     # Kalender beim Start noch nicht geladen
+        self._cal_tries = 0
         for key in TIME_KEYS:
             self._state.setdefault(key, subentry.data.get(key) or {
                 CONF_UNLOCK: DEFAULT_UNLOCK, CONF_LOCK_SCHOOL: DEFAULT_LOCK_SCHOOL,
@@ -231,7 +238,13 @@ class Kid:
             groups.append((self.free_filter_calendars, needle))
         start = dt_util.start_of_local_day(day)
         for cals, flt in groups:
-            cals = [c for c in cals if self.hass.states.get(c)]
+            # Beim HA-Start stehen Kalender kurz nur als wiederhergestellter Zustand da
+            # („unavailable“) – noch nicht abfragbar. Später erneut versuchen statt warnen.
+            ready = [c for c in cals if (s := self.hass.states.get(c))
+                     and s.state != STATE_UNAVAILABLE]
+            if len(ready) < len([c for c in cals if self.hass.states.get(c)]):
+                self._cal_pending = True
+            cals = ready
             if not cals:
                 continue
             try:
@@ -241,7 +254,10 @@ class Kid:
                      "end_date_time": start + timedelta(days=1) - timedelta(seconds=1)},
                     blocking=True, return_response=True)
             except Exception as err:  # noqa: BLE001 – Kalender darf den Zeitplan nie stoppen
-                _LOGGER.warning("Kind %s: Kalender nicht lesbar: %s", self.name, err)
+                if "did not match any entities" in str(err) and self._cal_tries < 10:
+                    self._cal_pending = True       # Kalender-Plattform lädt noch
+                else:
+                    _LOGGER.warning("Kind %s: Kalender nicht lesbar: %s", self.name, err)
                 continue
             for cal in (resp or {}).values():
                 for ev in (cal or {}).get("events", []):
@@ -250,8 +266,13 @@ class Kid:
                         return title or "Kalendereintrag"
         return None
 
+    @callback
+    def _on_calendar_retry(self, _now: datetime) -> None:
+        self.hass.async_create_task(self.async_refresh_plan())
+
     async def async_refresh_plan(self) -> None:
         """Nächste abendliche Sperre (Zeit + Grund) für Sensor/Anzeige berechnen."""
+        self._cal_pending = False
         now = dt_util.now()
         plan: dict[str, Any] = {}
         for offset in (0, 1, 2):
@@ -265,6 +286,12 @@ class Kid:
                 break
         self.plan = plan
         self._notify()
+        if self._cal_pending and self._cal_tries < 10:
+            # Kalender noch nicht bereit (HA startet) → in 30 s neu rechnen
+            self._cal_tries += 1
+            self._unsubs.append(async_call_later(self.hass, 30, self._on_calendar_retry))
+        elif not self._cal_pending:
+            self._cal_tries = 0
 
     @property
     def bonus_until(self) -> datetime | None:
