@@ -264,5 +264,7 @@ def kid_entities(coordinator: UniFiCoordinator, platform: str) -> dict[str, list
         out[sid] = ents
     from .presence_entities import presence_entities  # noqa: PLC0415
 
-    out.update(presence_entities(coordinator, platform))
+    # Kinder mit Anwesenheit haben beides unter derselben Subentry-ID → zusammenführen
+    for sid, ents in presence_entities(coordinator, platform).items():
+        out[sid] = [*out.get(sid, []), *ents]
     return out
