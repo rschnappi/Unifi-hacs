@@ -143,7 +143,8 @@ Vorgaben für Dauer, Download/Upload (kbit/s), Datenvolumen (MB) und – ab Netw
 `sensor.netz_unifi_hotspot_wartende_gaste` (Anfragen als Attribut). Ab Network 11.1.58 zusätzlich Sensor
 `sensor.netz_unifi_hotspot_gaste_aktiv` (aktive Gäste mit Zimmer, Verbrauch, Ablauf – ohne Passwörter) und die Dienste
 `unifi_controller.hotspot_end_access` (Gast, MAC, Zimmer oder Gutschein) und `unifi_controller.hotspot_personal_password`
-(neu ausstellen/entziehen; das Passwort gibt HA nie aus). Wiederholte Webhooks werden erkannt und verworfen.
+(neu ausstellen/entziehen; das Passwort gibt HA nie aus). Wiederholte Webhooks werden erkannt und verworfen. Im Dashboard gibt es dafür das Formular *Hotspot-Gäste*
+(Gast laden → Zugang beenden, Passwort neu/entziehen; oder Zimmer eintragen → alle Gäste des Zimmers beenden).
 
 ### Regeländerungen
 

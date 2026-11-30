@@ -519,8 +519,71 @@ FIRMWARE = FormSpec(
 )
 
 
+# ---------------------------------------------------------------- Hotspot-Gäste (11.1.58+)
+
+def _hs_label(r: dict) -> str:
+    who = r.get("name") or r.get("email") or r.get("mac") or "?"
+    room = f" · Zimmer {r['zimmer']}" if r.get("zimmer") not in (None, "") else ""
+    return f"{who}{room} ({r.get('mac')})"
+
+
+def _hs_rows(c: UniFiCoordinator) -> list[dict]:
+    from .hotspot import guest_rows  # noqa: PLC0415
+
+    return guest_rows(c) if c.data else []
+
+
+def _hs_load(form: Form, option: str | None) -> None:
+    row = next((r for r in _hs_rows(form.c) if _hs_label(r) == option), None)
+    if row:
+        form.set(guest=str(row.get("mac") or row.get("id")),
+                 room=str(row["zimmer"]) if row.get("zimmer") not in (None, "") else "")
+    else:
+        form.reset()
+
+
+def _hs_current(form: Form) -> str | None:
+    key = str(form["guest"] or "").lower()
+    row = next((r for r in _hs_rows(form.c) if key and str(r.get("mac")).lower() == key), None)
+    return _hs_label(row) if row else None
+
+
+async def _hs_end(form: Form) -> str:
+    guest = str(form["guest"] or "").strip()
+    room = str(form["room"] or "").strip()
+    if not guest and not room:
+        raise ServiceValidationError("Gast laden oder Zimmer eintragen")
+    data = {"guest": guest} if guest else {"room": room}
+    res = await _service(form, "hotspot_end_access", data, response=True)
+    form.reset()
+    n = (res or {}).get("beendete_geraete", 0)
+    return f"Hotspot-Zugang beendet ({guest or 'Zimmer ' + room}): {n} Gerät(e)"
+
+
+async def _hs_password(form: Form, issue: bool) -> str:
+    guest = _need(form, "guest", "Gast")
+    await _service(form, "hotspot_personal_password",
+                   {"guest": guest, "action": "issue" if issue else "revoke"}, response=True)
+    return (f"Neues persönliches WLAN-Passwort für {guest} ausgestellt (steht im UniFi-Portal)"
+            if issue else f"Persönliches WLAN-Passwort von {guest} entzogen")
+
+
+HOTSPOT = FormSpec(
+    "hotspot", "Hotspot-Gäste",
+    fields=[Field("guest", "Hotspot-Gast", "text", "mdi:account"),
+            Field("room", "Hotspot Zimmer", "text", "mdi:door")],
+    actions=[Action("end", "Hotspot-Zugang beenden", "mdi:account-off", _hs_end),
+             Action("pw_issue", "Hotspot-Passwort neu", "mdi:key-change",
+                    lambda f: _hs_password(f, True)),
+             Action("pw_revoke", "Hotspot-Passwort entziehen", "mdi:key-remove",
+                    lambda f: _hs_password(f, False))],
+    loader=Loader("Hotspot-Gast laden", lambda c: [_hs_label(r) for r in _hs_rows(c)],
+                  _hs_load, _hs_current),
+)
+
+
 def build_forms(c: UniFiCoordinator) -> dict[str, Form]:
-    specs = [DNS, PORTFORWARD, _vpn_spec(c), BAN, VOUCHER, FIRMWARE]
+    specs = [DNS, PORTFORWARD, _vpn_spec(c), BAN, VOUCHER, FIRMWARE, HOTSPOT]
     return {s.key: Form(c, s) for s in specs if s.available(c)}
 
 
