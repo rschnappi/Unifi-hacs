@@ -203,6 +203,38 @@ class HotspotPendingSensor(ControllerEntity, SensorEntity):
                 "letztes_ereignis": hs.last}
 
 
+class HotspotGuestsSensor(ControllerEntity, SensorEntity):
+    """Aktive Hotspot-Gäste (Integration API, ab Network 11.1.58) – ohne Passwörter."""
+
+    _attr_icon = "mdi:account-multiple-check"
+    _attr_native_unit_of_measurement = "Gäste"
+
+    def __init__(self, coordinator: UniFiCoordinator) -> None:
+        super().__init__(coordinator, "hotspot_guests", "Hotspot-Gäste aktiv")
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """HA 2026.11+: Entity-ID direkt umbenennen statt entfernen/neu anlegen."""
+        if parent := getattr(super(), "async_entity_id_changed", None):
+            parent(old_entity_id)
+
+    @property
+    def available(self) -> bool:
+        return super().available and "hotspot_guests" in (self.coordinator.data.config or {})
+
+    @property
+    def native_value(self) -> int:
+        from .hotspot import guest_rows  # noqa: PLC0415
+
+        return len(guest_rows(self.coordinator))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from .hotspot import guest_rows  # noqa: PLC0415
+
+        return {"gaeste": guest_rows(self.coordinator)[:100]}
+
+
 class HotspotDecideButton(ControllerEntity, ButtonEntity):
     """Ältesten wartenden WLAN-Gast zulassen bzw. ablehnen."""
 
@@ -233,6 +265,7 @@ def form_entities(coordinator: UniFiCoordinator, platform: str) -> list:
         out.append(FormStatusSensor(coordinator))
         out.append(DeviceDnsSensor(coordinator))
         out.append(HotspotPendingSensor(coordinator))
+        out.append(HotspotGuestsSensor(coordinator))
     if platform == "button":
         out.extend([HotspotDecideButton(coordinator, True), HotspotDecideButton(coordinator, False)])
     return out

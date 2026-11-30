@@ -62,7 +62,9 @@ MAX_SKEW_S = 300
 MAX_BODY = 64 * 1024
 ACTION_PREFIX = "UNIFI_HOTSPOT_"
 EVENT_TYPES = ["guest_signed_in", "personal_password", "verify_request", "approved", "denied",
-               "test"]
+               "test", "access_ended"]
+GUESTS = "sites/{site}/hotspot/guests"
+DEDUP_S = 20 * 60      # Wiederholungen kommen bis ~13 min später (Network 11.1.58)
 
 
 @dataclass
@@ -84,6 +86,7 @@ class Request:
     def as_dict(self) -> dict[str, Any]:
         g = self.guest
         return {"id": self.rid, "mac": g.get("mac"), "email": g.get("email"),
+                "felder": g.get("custom_fields") or None,
                 "name": " ".join(x for x in (g.get("first_name"), g.get("last_name")) if x) or None,
                 "zimmer": g.get("room_number"), "ssid": self.ssid, "access_point": self.ap,
                 "seit": dt_util.utc_from_timestamp(self.created).isoformat()}
@@ -109,7 +112,7 @@ def approval(minutes: int = 0, down: int = 0, up: int = 0, data_mb: int = 0, vla
     """Antwort für eine Freigabe; Grenzen wie in der API (sonst wertet die Konsole als Ablehnung)."""
     out: dict[str, Any] = {"approved": True}
     if minutes:
-        out["expires_at"] = int((now or time.time()) + min(int(minutes), 30 * 24 * 60) * 60)
+        out["expires_at"] = int((now or time.time()) + min(int(minutes), 1_000_000) * 60)
     if down:
         out["rate_limit_down_kbps"] = max(2, min(int(down), 100000))
     if up:
@@ -133,6 +136,9 @@ class Hotspot:
         self.last: dict[str, Any] | None = None
         self._listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._unsub: Callable[[], None] | None = None
+        self._seen: dict[str, float] = {}   # sha256(body) → Zeit, gegen Wiederholungen
+        self._newest: dict[str, int] = {}   # Ereignis|MAC → neuestes sent_at
+        self._meta: dict[str, Any] = {}
 
     # ------------------------------------------------------------ Einrichtung
     @property
@@ -175,6 +181,7 @@ class Hotspot:
 
     @callback
     def _emit(self, kind: str, data: dict[str, Any]) -> None:
+        data = {**data, **self._meta}
         self.last = {"art": kind, **data, "zeit": dt_util.utcnow().isoformat()}
         self.hass.bus.async_fire(EVENT_HOTSPOT, {"entry_id": self.entry.entry_id, "art": kind, **data})
         for cb in list(self._listeners):
@@ -186,6 +193,9 @@ class Hotspot:
         raw = await request.content.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             return web.Response(status=413)
+        digest = hashlib.sha256(raw).hexdigest()
+        now = time.time()
+        self._seen = {k: t for k, t in self._seen.items() if now - t < DEDUP_S}
         try:
             body = json.loads(raw)
             event = str(body["event"])
@@ -197,6 +207,11 @@ class Hotspot:
             _LOGGER.warning("Hotspot-Webhook %s mit ungültiger/fehlender Signatur abgelehnt "
                             "(Secret auf der Hotspot-Seite und in den Optionen gleich?)", event)
             return web.Response(status=401)
+        if event != "guest.verify":
+            # Webhooks werden bei Zeitüberschreitung/5xx bitgleich wiederholt → doppelte verwerfen
+            if digest in self._seen:
+                return web.Response(status=200)
+            self._seen[digest] = now
         if event == "guest.verify":
             if not signed:
                 _LOGGER.warning("External Authorization ohne Secret – Gast abgelehnt. Secret "
@@ -204,18 +219,45 @@ class Hotspot:
                 return web.json_response({"approved": False})
             return web.json_response(await self._verify(body))
         guest = body.get("guest") or {}
+        # Wiederholungen können bis ~13 min später und vertauscht ankommen → pro Gerät neuestes sent_at
+        sent = body.get("sent_at") if isinstance(body.get("sent_at"), int) else None
+        key = f"{event}|{(guest.get('mac') or '').lower()}"
+        stale = bool(sent and self._newest.get(key, 0) > sent)
+        if sent and not stale:
+            self._newest[key] = sent
+        if len(self._newest) > 2000:
+            self._newest.clear()
+        # veraltet = es kam schon ein neueres Ereignis gleicher Art für dieses Gerät
+        self._meta = {"gesendet": _ts(sent), "veraltet": True} if stale else (
+            {"gesendet": _ts(sent)} if sent else {})
+        try:
+            return self._dispatch(event, body, guest, signed)
+        finally:
+            self._meta = {}
+
+    def _dispatch(self, event: str, body: dict[str, Any], guest: dict[str, Any],
+                  signed: bool) -> web.Response:
         if event == "guest.signed_in":
             self._emit("guest_signed_in", {
                 "mac": guest.get("mac"), "email": guest.get("email"),
                 "name": " ".join(x for x in (guest.get("first_name"), guest.get("last_name")) if x) or None,
                 "ssid": body.get("ssid"), "access_point": self._ap_name(body.get("access_point_mac")),
                 "freigabe": body.get("authorized_by"),
+                "gutschein": body.get("voucher_name"),   # Code bewusst nicht übernehmen
                 "bis": _ts(body.get("expires_at"))})
         elif event == "personal_wifi_password.created":
             self._emit("personal_password", {   # Passwort bewusst NICHT übernehmen
                 "mac": guest.get("mac"), "email": guest.get("email"), "ssid": body.get("ssid"),
                 "selbst_gewaehlt": bool(body.get("chosen_by_guest")),   # ab 11.1.50
+                "ersetzt": bool(body.get("previous_password_replaced")),  # ab 11.1.58
                 "bis": _ts(body.get("expires_at"))})
+        elif event == "guest.access_ended":
+            self._emit("access_ended", {
+                "mac": guest.get("mac"), "email": guest.get("email"),
+                "grund": {"expired": "abgelaufen", "data_limit_reached": "Datenvolumen verbraucht",
+                          "unauthorized": "beendet (Admin/API)"}.get(body.get("reason"),
+                                                                     body.get("reason")),
+                "freigabe": body.get("authorized_by"), "ende": _ts(body.get("ended_at"))})
         elif event == "test":
             self._emit("test", {"signiert": signed})
             pn.async_create(self.hass, f"Test-Webhook vom Hotspot empfangen "
@@ -223,7 +265,16 @@ class Hotspot:
                             title="UniFi Hotspot", notification_id=f"{DOMAIN}_hotspot_test")
         else:
             _LOGGER.debug("Unbekanntes Hotspot-Ereignis %s", event)
+        if event in ("guest.signed_in", "guest.access_ended"):
+            self._refresh_guests()
         return web.Response(status=200)
+
+    @callback
+    def _refresh_guests(self) -> None:
+        """Gästeliste beim nächsten Abruf neu laden."""
+        if "hotspot_guests" in ((self.c.data.config if self.c.data else {}) or {}):
+            self.c._force_config = True  # noqa: SLF001
+            self.hass.async_create_task(self.c.async_request_refresh())
 
     def _ap_name(self, mac: str | None) -> str | None:
         if not mac or not self.c.data:
@@ -319,3 +370,88 @@ def _ts(value: Any) -> str | None:
         return dt_util.utc_from_timestamp(int(value)).isoformat()
     except (TypeError, ValueError):
         return None
+
+
+# ---------------------------------------------------------------- Gäste (Integration API 11.1.58+)
+
+def strip_guest(o: dict[str, Any]) -> dict[str, Any]:
+    """Gast-Objekt ohne Passwort speichern (Admin-Keys bekommen es sonst mitgeliefert)."""
+    pw = o.get("personalWifiPassword") or {}
+    out = {k: v for k, v in o.items() if k != "personalWifiPassword"}
+    out["_id"] = o["id"]
+    out["personal_wifi"] = ({"ssid": pw.get("ssid"), "selbst_gewaehlt": pw.get("chosenByGuest")}
+                            if pw else None)
+    return out
+
+
+def guest_rows(coordinator: Any) -> list[dict[str, Any]]:
+    rows = []
+    for g in (coordinator.data.config.get("hotspot_guests") or {}).values():
+        a = g.get("authorization") or {}
+        d = g.get("guestDetails") or {}
+        u = a.get("usage") or {}
+        rows.append({
+            "id": g.get("id"), "mac": g.get("macAddress"),
+            "name": " ".join(x for x in (d.get("firstName"), d.get("lastName")) if x) or None,
+            "email": d.get("email"), "zimmer": d.get("roomNumber"),
+            "freigabe": a.get("authorizationMethod"), "gutschein_id": a.get("voucherId"),
+            "seit": a.get("authorizedAt"), "bis": a.get("expiresAt"),
+            "verbraucht_mb": round((u.get("bytes") or 0) / 1_000_000, 1),
+            "limit_mb": a.get("dataUsageLimitMBytes"),
+            "persoenliches_wlan": (g.get("personal_wifi") or {}).get("ssid")})
+    return sorted(rows, key=lambda r: r.get("seit") or "")
+
+
+def _q(value: str) -> str:
+    return "'" + str(value).replace("'", "") + "'"
+
+
+async def async_end_access(coordinator: Any, *, guest_id: str | None = None,
+                           mac: str | None = None, room: str | None = None,
+                           voucher_id: str | None = None) -> int:
+    """Zugang beenden – einzeln (ID) oder per Filter (MAC/Zimmer/Gutschein), max. 500 je Aufruf."""
+    from urllib.parse import quote  # noqa: PLC0415
+
+    client = coordinator.client
+    if guest_id:
+        res = await client.integration("DELETE", f"{GUESTS}/{guest_id}")
+        total = int((res or {}).get("unauthorizedGuestDeviceCount", 1))
+    else:
+        parts = []
+        if mac:
+            parts.append(f"macAddress.eq({_q(mac.lower())})")
+        if room:
+            parts.append(f"guestDetails.roomNumber.eq({_q(room)})")
+        if voucher_id:
+            parts.append(f"authorization.voucherId.eq({_q(voucher_id)})")
+        if not parts:
+            raise ServiceValidationError("Gast-ID, MAC, Zimmer oder Gutschein angeben")
+        flt = parts[0] if len(parts) == 1 else f"and({','.join(parts)})"
+        total = 0
+        for _ in range(20):
+            res = await client.integration("DELETE", f"{GUESTS}?filter={quote(flt, safe='')}")
+            n = int((res or {}).get("unauthorizedGuestDeviceCount", 0))
+            total += n
+            if n == 0:
+                break
+    await coordinator.async_request_refresh()
+    return total
+
+
+def find_guest(coordinator: Any, ident: str) -> dict[str, Any]:
+    key = ident.strip().lower()
+    for r in guest_rows(coordinator):
+        if key in (str(r["id"]).lower(), str(r["mac"]).lower(), str(r["email"] or "").lower()):
+            return r
+    raise ServiceValidationError(f"Kein aktiver Hotspot-Gast „{ident}“")
+
+
+async def async_personal_password(coordinator: Any, guest_id: str, issue: bool) -> dict | None:
+    """Persönliches WLAN-Passwort neu ausstellen (Antwort enthält es) oder entziehen."""
+    path = f"{GUESTS}/{guest_id}/personal-wifi-password"
+    if issue:
+        res = await coordinator.client.integration("POST", path) or {}
+        # Passwort nie zurückgeben, loggen oder speichern
+        return {"ssid": res.get("ssid"), "neu_ausgestellt": True}
+    await coordinator.client.integration("DELETE", path)
+    return {"entzogen": True}

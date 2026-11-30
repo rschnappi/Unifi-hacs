@@ -298,7 +298,11 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
                 out[key] = prev.get(key, {})
                 continue
             self._failed.discard(key)
-            if key in OFFICIAL:
+            if key == "hotspot_guests":
+                from .hotspot import strip_guest  # noqa: PLC0415
+
+                out[key] = {o["id"]: strip_guest(o) for o in res if o.get("id")}
+            elif key in OFFICIAL:
                 out[key] = {o["id"]: {**o, "_id": o["id"]} for o in res if o.get("id")}
             else:
                 out[key] = _index(res, "_id")
