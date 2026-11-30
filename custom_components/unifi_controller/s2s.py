@@ -310,6 +310,24 @@ def _same_policy(p: dict, d: dict) -> bool:
 
 
 # ---------------------------------------------------------------------- Ablauf
+def _local_wan_ip(coordinator: Any) -> str | None:
+    """Öffentliche IPv4 des aktiven WAN (Health „wan“, sonst WAN1 des Gateways)."""
+    data = coordinator.data
+    if not data:
+        return None
+    cands = [(data.health.get("wan") or {}).get("wan_ip")]
+    for dev in data.devices.values():
+        if dev.get("type") in ("udm", "ugw", "uxg"):
+            cands += [(dev.get("wan1") or {}).get("ip"), dev.get("ip")]
+    for ip in cands:
+        try:
+            if ip and ipaddress.ip_address(ip).version == 4 and ipaddress.ip_address(ip).is_global:
+                return str(ip)
+        except ValueError:
+            continue
+    return None
+
+
 async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
                     backup: bool = True, rename: bool = False) -> Report:
     """apply=False → nur prüfen und planen (Dry-Run).
@@ -533,6 +551,8 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
             rad_id = created.get("_id", "<neu>")
 
     # ---------------------------------------------------------------- 5. Tunnel
+    # ab Network 11.1.58 braucht ein routenbasierter (VTI-)Tunnel die lokale WAN-IP
+    local_wan = _local_wan_ip(coordinator)
     # am Namen oder an der Gegenstelle erkennen – UniFi erlaubt je Peer-IP nur einen Tunnel
     tun = next((n for n in nets.values()
                 if n.get("name") == cfg.tunnel and n.get("purpose") == "site-vpn"), None) or next(
@@ -551,11 +571,17 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
                    f"{cfg.peer_fqdn} ({peer_ip})")
         if tun.get("ipsec_key_exchange") not in (None, "ikev2"):
             r.warn("Tunnel: IKE-Version nicht IKEv2 – in der UI prüfen [S5]")
+        if local_wan and tun.get("ipsec_local_ip") and tun.get("ipsec_local_ip") != local_wan:
+            r.warn(f"Tunnel: lokale IP {tun.get('ipsec_local_ip')} ≠ aktuelle WAN-IP {local_wan} "
+                   "– in der UI anpassen, sonst baut der Tunnel nicht auf")
         tun_id = tun["_id"]
     else:
         used_t = local + cfg.remote_nets + [firma_cidr] + wg + [
             _net(n["ipsec_tunnel_ip"]).with_prefixlen for n in nets.values()
             if n.get("ipsec_tunnel_ip")]
+        if not local_wan:
+            raise S2SError("Lokale WAN-IP unbekannt – UniFi verlangt sie für routenbasierte "
+                           "Tunnel (Network 11.1.58+). WAN-Status am Gateway prüfen.")
         t_net = _random_subnet(cfg.transfer_pool, 30, used_t)
         if not t_net:
             raise S2SError(f"Kein freies /30-Transfernetz in {cfg.transfer_pool}")
@@ -576,7 +602,8 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
             "ipsec_local_identifier_enabled": True, "ipsec_local_identifier": cfg.local_id,
             "ipsec_remote_identifier_enabled": True, "ipsec_remote_identifier": cfg.peer_fqdn,
             "ipsec_tunnel_ip_enabled": True, "ipsec_tunnel_ip": transfer,
-            "ipsec_dynamic_routing": True, "route_distance": 30, "remote_vpn_subnets": [],
+            "ipsec_dynamic_routing": True, "ipsec_local_ip": local_wan,
+            "route_distance": 30, "remote_vpn_subnets": [],
             "ipsec_separate_ikev2_networks": False, "x_ipsec_pre_shared_key": psk,
         }
         res = await create(f"Tunnel „{cfg.tunnel}“ → {peer_ip}, VTI {transfer} (deaktiviert)",
