@@ -106,16 +106,16 @@ class PersonRoom(PersonDeviceEntity, SensorEntity):
 class PersonDeviceTracker(PersonEntity, ScannerEntity):
     """Router-Tracker eines Geräts – mit denselben entprellten Fristen wie die Person."""
 
-    _attr_has_entity_name = False
+    # Hängt am Gerät des Handys → Anzeige „<Gerät> <Person>“, z. B. „Pixel-8a Sophie“
+    _attr_has_entity_name = True
     _attr_entity_category = None
 
     def __init__(self, coordinator: UniFiCoordinator, person: Person, mac: str) -> None:
         super().__init__(coordinator, person)
         self._mac = mac
         self._uid = f"{coordinator.config_entry.entry_id}_person_{person.subentry_id}_{mac}"
-        ds = person.manager.devices.get(mac)
         self._attr_mac_address = mac
-        self._attr_name = f"{person.name} {ds.name if ds and ds.name else mac}"
+        self._attr_name = person.name
         self._attr_icon = "mdi:cellphone-wireless"
         self._sync()
 
