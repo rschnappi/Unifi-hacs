@@ -367,6 +367,7 @@ Das QR-Bild liegt 15 min unter `/local/unifi_controller_vpn/<zufällig>.png` und
 | Zeitplan aktiv | an |
 | Kalender: jeder Termin = frei | z. B. *Feiertage in Österreich*, eigener Kalender „Schulfrei Sophie“ |
 | Kalender mit Textfilter + Filtertext | z. B. Familienkalender, Filter „Benjamin“ → nur Termine mit „Benjamin“ im Titel |
+| Anwesenheit über das Handy (optional, aufklappen) | Geräte, Ausgangs-APs, Fristen, Zusatzquellen – wie bei einer Person; erzeugt am Kinderprofil `binary_sensor … Anwesend` und je Gerät einen `device_tracker`, den du der HA-Person des Kindes zuordnest |
 
 **Welche Sperrzeit gilt?** Ist **morgen frei** – Samstag/Sonntag oder ein passender Kalendertermin
 (Feiertag, schulautonomer Tag, Ferien) – gilt abends die **Wochenend**-Zeit, sonst die **Schultag**-Zeit.
