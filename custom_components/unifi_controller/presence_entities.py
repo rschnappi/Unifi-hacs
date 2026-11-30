@@ -8,7 +8,8 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -120,6 +121,18 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
     @property
     def entity_registry_enabled_default(self) -> bool:
         return True       # ausdrücklich gewählt – nicht vom HA-Geräte-Abgleich abhängig
+
+    @property
+    def device_info(self) -> DeviceInfo:  # type: ignore[override]
+        """Getracktes Gerät per MAC (Pflicht ab HA 2027.11). Hängt sich an ein vorhandenes
+        Gerät mit dieser MAC (z. B. Handy aus der Companion-App), sonst entsteht eines."""
+        conn = {(CONNECTION_NETWORK_MAC, self._mac)}
+        # vorhandenes Gerät nicht umbenennen – Name nur für ein neues
+        if self.hass and dr.async_get(self.hass).async_get_device(connections=conn):
+            return DeviceInfo(connections=conn)
+        ds = self.person.manager.devices.get(self._mac)
+        name = (ds.name if ds and ds.name else None) or (ds.hostname if ds else None) or self._mac
+        return DeviceInfo(connections=conn, name=name)
 
     @property
     def _ds(self):
