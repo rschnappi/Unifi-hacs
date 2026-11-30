@@ -29,6 +29,7 @@ OFFICIAL: dict[str, str] = {
     "firewall_zones": "sites/{site}/firewall/zones",
     "firewall_groups": "sites/{site}/traffic-matching-lists",
     "dns_records": "sites/{site}/dns/policies",   # früher v2/static-dns
+    "hotspot_guests": "sites/{site}/hotspot/guests",   # ab Network 11.1.58
 }
 
 # DNS Policies: Typ → Feld mit dem Wert

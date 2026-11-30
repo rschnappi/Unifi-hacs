@@ -1,7 +1,7 @@
 # Offizielle UniFi Network API
 
 Ab Network 9 hat UniFi eine offizielle, dokumentierte API (`/proxy/network/integration/v1`).
-Geprüft gegen **UniFi Network API 11.1.50** (Endpunkte identisch mit 11.1.47/11.0.99/11.0.97/11.0.94; neu seit 11.1.47 ist nur die Doku der ausgehenden Hotspot-Webhooks, siehe unten; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
+Geprüft gegen **UniFi Network API 11.1.58** (neu: Hotspot-Gäste-Endpunkte, siehe unten; sonst identisch mit 11.1.50/11.1.47/11.0.99/11.0.97/11.0.94; seit 11.1.47 Doku der ausgehenden Hotspot-Webhooks; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
 Legacy-/v2-API, und zwar dort, wo sie mehr kann. Ohne diese API (ältere Controller) läuft alles
 wie bisher weiter.
 
@@ -62,7 +62,7 @@ Kinderprofil-Netze (das offizielle Anlage-Schema für Gateway-Netze ist nicht do
 
 ## Was intern bleiben muss
 
-Für folgende Bereiche hat die offizielle API (11.1.50) keine Endpunkte: Traffic-Regeln und
+Für folgende Bereiche hat die offizielle API (11.1.58) keine Endpunkte: Traffic-Regeln und
 -Routen (App-Sperren), Portweiterleitungen, statische Routen, QoS, Port-Profile, bekannte
 Clients (Netz-Zuordnung, Sperren), WireGuard-Zugänge, System-Log, Flows, Speedtest, Backups,
 LED/Locate und die Live-Statistik (Signal, AP, Temperaturen, Portfehler, Durchsatz).
@@ -80,3 +80,20 @@ HMAC-SHA256(secret, "t.body"), bei External Authorization immer gesetzt. Genutzt
 `personal_wifi_vlan` (1–4094) setzen – nur das VLAN des Personal-WiFi-Netzes oder eines Netzes auf dessen PPSK-Liste
 wirkt, sonst gilt das normale Personal-WiFi-Netz. Option *VLAN fürs persönliche WLAN-Passwort* bzw. Dienstfeld
 `personal_wifi_vlan`.
+
+**11.1.58:**
+
+- Neue Endpunkte `GET/DELETE sites/{site}/hotspot/guests[/{id}]` (aktive Gäste; `DELETE ?filter=` beendet je
+  Aufruf bis zu 500 Geräte → wiederholen, bis `unauthorizedGuestDeviceCount` 0 ist) und
+  `POST/DELETE …/guests/{id}/personal-wifi-password` (Passwort neu ausstellen/entziehen). Genutzt als Dataset
+  `hotspot_guests` (Sensor *Hotspot-Gäste aktiv*; das Passwort, das Admin-Keys mitgeliefert bekommen, wird vor dem
+  Speichern entfernt) und Dienste `hotspot_end_access` / `hotspot_personal_password` (gibt das Passwort nie aus).
+  Ältere Controller liefern 404 → Sensor nicht verfügbar, sonst keine Auswirkung.
+- Neues Webhook-Ereignis `guest.access_ended` (`reason` expired/data_limit_reached/unauthorized) → Ereignistyp
+  `access_ended`.
+- Webhooks werden bei Zeitüberschreitung/429/5xx nach 5 s, 30 s, 2 min und 10 min bitgleich wiederholt: identische
+  Bodies werden 20 min lang verworfen; ein Ereignis mit älterem `sent_at` als ein schon empfangenes gleicher Art für
+  dasselbe Gerät bekommt `veraltet: true`. Unbekannte Ereignisse werden mit 200 beantwortet.
+- `guest.signed_in` hat `voucher_name` (übernommen) und `voucher_code` (bewusst nicht), `personal_wifi_password.created`
+  hat `previous_password_replaced` (→ `ersetzt`), `guest.verify` hat `custom_fields` (→ `felder`).
+- `expires_at` in der Freigabe darf bis 1.000.000 Minuten in der Zukunft liegen (vorher hier auf 30 Tage begrenzt).

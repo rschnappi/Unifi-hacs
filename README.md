@@ -139,8 +139,11 @@ in den Optionen hinterlegen. Ohne Secret bzw. mit ungültiger Signatur wird nie 
 
 Vorgaben für Dauer, Download/Upload (kbit/s), Datenvolumen (MB) und – ab Network 11.1.50 – das VLAN fürs persönliche WLAN-Passwort gelten für jede Freigabe; der Dienst kann sie je Gast
 überschreiben. Ereignisse: `event.netz_unifi_hotspot` (`guest_signed_in`, `personal_password` – ohne Passwort –,
-`verify_request`, `approved`, `denied`, `test`), Bus-Event `unifi_controller_hotspot`, Sensor
-`sensor.netz_unifi_hotspot_wartende_gaste` (Anfragen als Attribut).
+`verify_request`, `approved`, `denied`, `access_ended`, `test`), Bus-Event `unifi_controller_hotspot`, Sensor
+`sensor.netz_unifi_hotspot_wartende_gaste` (Anfragen als Attribut). Ab Network 11.1.58 zusätzlich Sensor
+`sensor.netz_unifi_hotspot_gaste_aktiv` (aktive Gäste mit Zimmer, Verbrauch, Ablauf – ohne Passwörter) und die Dienste
+`unifi_controller.hotspot_end_access` (Gast, MAC, Zimmer oder Gutschein) und `unifi_controller.hotspot_personal_password`
+(neu ausstellen/entziehen; das Passwort gibt HA nie aus). Wiederholte Webhooks werden erkannt und verworfen.
 
 ### Regeländerungen
 

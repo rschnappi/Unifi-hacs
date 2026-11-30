@@ -617,12 +617,48 @@ def async_setup_services(hass: HomeAssistant) -> None:
                                vlan=call.data.get("personal_wifi_vlan"))
         return {"gast": who, "zugelassen": call.data["approve"]}
 
+    async def hotspot_end_access(call: ServiceCall) -> ServiceResponse:
+        """Hotspot-Zugang beenden (Gast-ID/MAC/E-Mail, oder alle Gäste eines Zimmers/Gutscheins)."""
+        from .hotspot import async_end_access, find_guest  # noqa: PLC0415
+
+        c = _coordinator(hass, call)
+        gid = None
+        if g := call.data.get("guest"):
+            gid = find_guest(c, g)["id"]
+        n = await _run(async_end_access(c, guest_id=gid, mac=call.data.get("mac"),
+                                        room=call.data.get("room"),
+                                        voucher_id=call.data.get("voucher_id")))
+        return {"beendete_geraete": n}
+
+    async def hotspot_personal_password(call: ServiceCall) -> ServiceResponse:
+        """Persönliches WLAN-Passwort eines Gasts neu ausstellen oder entziehen."""
+        from .hotspot import async_personal_password, find_guest  # noqa: PLC0415
+
+        c = _coordinator(hass, call)
+        g = find_guest(c, call.data["guest"])
+        res = await _run(async_personal_password(c, g["id"], call.data["action"] == "issue"))
+        await c.async_request_refresh()
+        return {"gast": g.get("name") or g.get("email") or g.get("mac"), **(res or {})}
+
     reg = hass.services.async_register
+    reg(DOMAIN, "hotspot_end_access", hotspot_end_access, schema=vol.All(vol.Schema({
+        **BASE,
+        vol.Optional("guest"): cv.string,
+        vol.Optional("mac"): cv.string,
+        vol.Optional("room"): cv.string,
+        vol.Optional("voucher_id"): cv.string,
+    }), cv.has_at_least_one_key("guest", "mac", "room", "voucher_id")),
+        supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, "hotspot_personal_password", hotspot_personal_password, schema=vol.Schema({
+        **BASE,
+        vol.Required("guest"): cv.string,
+        vol.Required("action"): vol.In(["issue", "revoke"]),
+    }), supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, "hotspot_decide", hotspot_decide, schema=vol.Schema({
         **BASE,
         vol.Optional("request_id"): cv.string,
         vol.Required("approve"): cv.boolean,
-        vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=43200)),
+        vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1_000_000)),
         vol.Optional("rate_limit_down_kbps"): vol.All(vol.Coerce(int), vol.Range(min=2, max=100000)),
         vol.Optional("rate_limit_up_kbps"): vol.All(vol.Coerce(int), vol.Range(min=2, max=100000)),
         vol.Optional("data_limit_mb"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1048576)),
