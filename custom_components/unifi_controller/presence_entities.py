@@ -128,8 +128,15 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
         Gerät mit dieser MAC (z. B. Handy aus der Companion-App), sonst entsteht eines."""
         conn = {(CONNECTION_NETWORK_MAC, self._mac)}
         # vorhandenes Gerät nicht umbenennen – Name nur für ein neues
-        if self.hass and dr.async_get(self.hass).async_get_device(connections=conn):
-            return DeviceInfo(connections=conn)
+        if self.hass:
+            reg = dr.async_get(self.hass)
+            # ab HA 2026.11 async_get_devices (Verbindungen nicht mehr eindeutig)
+            if hasattr(reg, "async_get_devices"):
+                found = bool(reg.async_get_devices(connections=conn))
+            else:
+                found = reg.async_get_device(connections=conn) is not None
+            if found:
+                return DeviceInfo(connections=conn)
         ds = self.person.manager.devices.get(self._mac)
         name = (ds.name if ds and ds.name else None) or (ds.hostname if ds else None) or self._mac
         return DeviceInfo(connections=conn, name=name)
