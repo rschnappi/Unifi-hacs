@@ -192,8 +192,10 @@ class AppUsage:
         self._last_poll = 0.0
         self._last_ts = int(time.time() * 1000) - APP_POLL_S * 1000
         self._date = dt_util.now().date()
-        # flow-id -> (net, app, bytes, domain)
-        self._flow_bytes: dict[str, tuple[str, str, int, str]] = {}
+        # flow-id -> (net, app, bytes, domain, client-mac)
+        self._flow_bytes: dict[str, tuple[str, str, int, str, str]] = {}
+        # client-mac -> zuletzt gesehener Client-Name aus den Flows
+        self._names: dict[str, str] = {}
         # "YYYY-MM-DD" -> net -> {"apps": {app: bytes}, "unbekannt": {domain: bytes}}
         self._days: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
         self.error: str | None = None
@@ -202,22 +204,30 @@ class AppUsage:
     def _data(self) -> dict[str, Any]:
         return {"date": self._date.isoformat(), "last_ts": self._last_ts,
                 "flows": {k: list(v) for k, v in self._flow_bytes.items()},
-                "days": self._days}
+                "days": self._days, "names": self._names}
+
+    @staticmethod
+    def _flows_from(raw: dict) -> dict[str, tuple[str, str, int, str, str]]:
+        """Gespeicherte Flows laden – ältere Einträge ohne Client-MAC bleiben gültig."""
+        out = {}
+        for k, v in (raw or {}).items():
+            if isinstance(v, list) and len(v) in (4, 5):
+                out[k] = (*v[:4], v[4] if len(v) == 5 else "")
+        return out
 
     async def _async_load(self) -> None:
         self._loaded = True
         data = await self._store.async_load() or {}
         self._days = data.get("days") or {}
+        self._names = data.get("names") or {}
         today = dt_util.now().date()
         if data.get("date") == today.isoformat():
-            self._flow_bytes = {k: tuple(v) for k, v in (data.get("flows") or {}).items()
-                                if isinstance(v, list) and len(v) == 4}
+            self._flow_bytes = self._flows_from(data.get("flows"))
             self._last_ts = int(data.get("last_ts") or self._last_ts)
         else:
             if data.get("date") and data.get("flows"):   # gespeicherter Vortag → abschließen
                 self._date = dt_util.parse_date(data["date"]) or today
-                self._flow_bytes = {k: tuple(v) for k, v in data["flows"].items()
-                                    if isinstance(v, list) and len(v) == 4}
+                self._flow_bytes = self._flows_from(data["flows"])
                 self._close_day()
             self._date = today
             self._flow_bytes = {}
@@ -229,13 +239,21 @@ class AppUsage:
 
     # ---- Tageswechsel ------------------------------------------------------------------
     def _totals(self) -> dict[str, dict[str, dict[str, int]]]:
-        out: dict[str, dict[str, dict[str, int]]] = {}
-        for net, app, b, dom in self._flow_bytes.values():
-            n = out.setdefault(net, {"apps": defaultdict(int), "unbekannt": defaultdict(int)})
+        out: dict[str, dict[str, Any]] = {}
+        for net, app, b, dom, mac in self._flow_bytes.values():
+            n = out.setdefault(net, {"apps": defaultdict(int), "unbekannt": defaultdict(int),
+                                     "geraete": defaultdict(int), "geraete_apps": {}})
             n["apps"][app] += b
             if app == "Sonstiges":
                 n["unbekannt"][dom] += b
-        return {net: {k: dict(v) for k, v in d.items()} for net, d in out.items()}
+            if mac:
+                n["geraete"][mac] += b
+                per = n["geraete_apps"].setdefault(mac, defaultdict(int))
+                per[app] += b
+        return {net: {"apps": dict(d["apps"]), "unbekannt": dict(d["unbekannt"]),
+                      "geraete": dict(d["geraete"]),
+                      "geraete_apps": {m: dict(a) for m, a in d["geraete_apps"].items()}}
+                for net, d in out.items()}
 
     def _close_day(self) -> None:
         if self._flow_bytes:
@@ -289,20 +307,27 @@ class AppUsage:
             app = flow_app(f) or "Sonstiges"
             dom = base_domain(((f.get("destination") or {}).get("domains") or [None])[0])
             b = int((f.get("traffic_data") or {}).get("bytes_total") or 0)
+            src = f.get("source") or {}
+            mac = (src.get("mac") or "").lower()
+            if mac and src.get("client_name"):
+                self._names[mac] = src["client_name"]
             fid = f.get("id") or f"{f.get('time')}-{id(f)}"
             prev = self._flow_bytes.get(fid)
             if prev is None or b > prev[2]:
-                self._flow_bytes[fid] = (net, app, b, dom)
+                self._flow_bytes[fid] = (net, app, b, dom, mac)
         self._save()
 
     # ---- Auswertung --------------------------------------------------------------------
     def _collect(self, network_id: str, days: int, key: str) -> dict[str, int]:
         self._roll()
         acc: dict[str, int] = defaultdict(int)
-        for net, app, b, dom in self._flow_bytes.values():
+        for net, app, b, dom, mac in self._flow_bytes.values():
             if net == network_id:
                 if key == "apps":
                     acc[app] += b
+                elif key == "geraete":
+                    if mac:
+                        acc[mac] += b
                 elif app == "Sonstiges":
                     acc[dom] += b
         if days > 1:
@@ -316,6 +341,45 @@ class AppUsage:
     def usage(self, network_id: str, days: int = 1) -> dict[str, float]:
         """App -> MB für ein Netz: heute (days=1) bzw. die letzten N Tage inkl. heute."""
         return _mb(self._collect(network_id, days, "apps"))
+
+    def _device_name(self, mac: str) -> str:
+        """Name aus UniFi (bekannte Clients), sonst aus den Flows, sonst MAC."""
+        for u in ((self.coordinator.data.config if self.coordinator.data else {})
+                  .get("users") or {}).values():
+            if (u.get("mac") or "").lower() == mac:
+                if u.get("name") or u.get("hostname"):
+                    return str(u.get("name") or u.get("hostname"))
+                break
+        return self._names.get(mac) or mac
+
+    def device_usage(self, network_id: str, days: int = 1) -> dict[str, float]:
+        """Gerät -> MB für ein Netz: heute bzw. die letzten N Tage inkl. heute."""
+        named: dict[str, int] = defaultdict(int)
+        for mac, b in self._collect(network_id, days, "geraete").items():
+            named[self._device_name(mac)] += b
+        return _mb(named)
+
+    def device_top_apps(self, network_id: str, days: int = 1) -> dict[str, str]:
+        """Gerät -> meistgenutzter erkannter Dienst (ohne „Sonstiges“)."""
+        self._roll()
+        per: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for net, app, b, _dom, mac in self._flow_bytes.values():
+            if net == network_id and mac:
+                per[mac][app] += b
+        if days > 1:
+            first = (self._date - timedelta(days=days - 1)).isoformat()
+            for d, nets in self._days.items():
+                if d >= first:
+                    for mac, apps in ((nets.get(network_id) or {})
+                                      .get("geraete_apps") or {}).items():
+                        for app, b in apps.items():
+                            per[mac][app] += int(b)
+        out: dict[str, str] = {}
+        for mac, apps in per.items():
+            known = {a: b for a, b in apps.items() if a != "Sonstiges"}
+            if known:
+                out[self._device_name(mac)] = max(known, key=known.get)
+        return out
 
     def unknown_domains(self, network_id: str, days: int = 1, top: int = 15) -> dict[str, float]:
         """Häufigste Domains hinter „Sonstiges“ (MB), damit die App-Liste ergänzt werden kann."""

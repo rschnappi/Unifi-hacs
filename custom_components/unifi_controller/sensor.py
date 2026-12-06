@@ -562,6 +562,8 @@ class AppUsageSensor(ControllerEntity, SensorEntity):
         use = apps.usage(self._id, self._days)
         top = next((a for a in use if a != "Sonstiges"), None)
         attrs: dict[str, Any] = {"top_app": top, "apps_mb": use,
+                                 "geraete_mb": apps.device_usage(self._id, self._days),
+                                 "geraete_top_dienst": apps.device_top_apps(self._id, self._days),
                                  "unbekannte_domains_mb": apps.unknown_domains(self._id, self._days),
                                  "fehler": apps.error}
         if self._days > 1:

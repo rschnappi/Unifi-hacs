@@ -29,7 +29,7 @@ Getestet mit UDM Pro SE, UniFi OS 5 / Network 10.6. Sollte mit allen UniFi-OS-Ko
 | Länder-Blocking | nur erlaubte Länder + Ausnahmen (z. B. Claude) von außen, als Zonen-Policies |
 | Diagnose | Traffic-Flows abfragen („warum wird X geblockt?“), Alarm bei neuem Gerät |
 | VPN-Zugänge | WireGuard-Clients in HA anlegen/löschen – Konfiguration + QR-Code als Benachrichtigung |
-| Kinder | Kinderprofile (anlegen/ändern/löschen) mit Zeitplan, Bonuszeit, längerer Sperre und Geräte-Zuordnung; App-Nutzung und App-Sperren |
+| Kinder | Kinderprofile (anlegen/ändern/löschen) mit Zeitplan, Bonuszeit, längerer Sperre und Geräte-Zuordnung; App-Nutzung (je Dienst und je Gerät) und App-Sperren |
 | Betrieb | Firmware-Updates (Update-Entitäten), Speedtest, WAN1/WAN2-Status, Port-Status, Temperaturen, Controller-Backup |
 | Alles andere | generische Services zum Lesen/Ändern/Anlegen/Löschen jedes Config-Objekts + roher API-Zugriff |
 
@@ -422,6 +422,8 @@ Netze unter *Allgemein → Kindernetze* (Standard: Netze der Firewall-Zone „Ki
 - `sensor.netz_unifi_apps_<netz>_7_tage` / `_30_tage` – dasselbe für die letzten 7 bzw. 30 Tage
   (inkl. heute), dazu `tage_mit_daten`. Abgeschlossene Tage werden je Netz als Summen gespeichert
   (31 Tage, übersteht Neustarts); nach einem Neustart wird der laufende Tag ab Mitternacht nachgeladen.
+- Attribute `geraete_mb` und `geraete_top_dienst` (alle App-Sensoren) – Datenmenge je Gerät im Netz
+  und dessen meistgenutzter Dienst; Gerätenamen aus UniFi (bekannte Clients), sonst MAC.
 - Attribut `unbekannte_domains_mb` (alle App-Sensoren) – die häufigsten Domains hinter „Sonstiges“,
   um fehlende Apps zu finden.
 - `switch.netz_unifi_app_sperre_<netz>_<app>` – sperrt die App im Netz per Traffic-Regel
