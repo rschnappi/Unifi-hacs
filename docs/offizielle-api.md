@@ -1,7 +1,7 @@
 # Offizielle UniFi Network API
 
 Ab Network 9 hat UniFi eine offizielle, dokumentierte API (`/proxy/network/integration/v1`).
-Geprüft gegen **UniFi Network API 11.1.58** (neu: Hotspot-Gäste-Endpunkte, siehe unten; sonst identisch mit 11.1.50/11.1.47/11.0.99/11.0.97/11.0.94; seit 11.1.47 Doku der ausgehenden Hotspot-Webhooks; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
+Geprüft gegen **UniFi Network API 11.1.61** (identisch mit 11.1.58; neu in 11.1.58: Hotspot-Gäste-Endpunkte, siehe unten; sonst identisch mit 11.1.50/11.1.47/11.0.99/11.0.97/11.0.94; seit 11.1.47 Doku der ausgehenden Hotspot-Webhooks; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
 Legacy-/v2-API, und zwar dort, wo sie mehr kann. Ohne diese API (ältere Controller) läuft alles
 wie bisher weiter.
 
