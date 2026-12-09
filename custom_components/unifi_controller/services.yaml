@@ -977,6 +977,10 @@ site_to_site:
       default: false
       selector:
         boolean: {}
+    repair:
+      default: false
+      selector:
+        boolean: {}
 reset_port_errors:
   fields:
     config_entry_id: *id001
