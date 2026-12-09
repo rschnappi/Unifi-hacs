@@ -584,7 +584,11 @@ class SiteToSiteSubentryFlow(ConfigSubentryFlow):
         return vol.Schema({
             vol.Required("preferred_vlan", default=int(g["preferred_vlan"])):
                 vol.All(vol.Coerce(int), vol.Range(min=2, max=4009)),
-            vol.Required("preferred_subnet", default=g["preferred_subnet"]): str,
+            vol.Optional("preferred_subnet",
+                         description={"suggested_value": g.get("preferred_subnet") or ""}): str,
+            vol.Optional("taken_subnets", description={"suggested_value": ", ".join(
+                g.get("taken_subnets") or []) if isinstance(g.get("taken_subnets"), list)
+                else (g.get("taken_subnets") or "")}): str,
             vol.Required("subnet_pool", default=g["subnet_pool"]): str,
             vol.Required("transfer_pool", default=g["transfer_pool"]): str,
             **{vol.Optional(k, description={"suggested_value": g.get(k) or ""}): str

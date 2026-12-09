@@ -6,7 +6,7 @@ A) richtet die UniFi-Seite ein (idempotent, verändert nie Vorhandenes):
    Firewall-Policies (strikte Trennung vom Heimnetz) und WLAN mit Firmen-RADIUS (deaktiviert).
 B) erzeugt die Anleitung für die Gegenstelle (Markdown + druckbares HTML) mit allen Werten.
 
-Bekannte Stolpersteine (S1–S11) werden geprüft und als Hinweis gemeldet.
+Bekannte Stolpersteine (S1–S13) werden geprüft und als Hinweis gemeldet.
 """
 from __future__ import annotations
 
@@ -41,8 +41,13 @@ DOC_DIR = "unifi_controller/site_to_site"
 DEFAULTS: dict[str, Any] = {
     "firma": "Firma", "peer_fqdn": "", "local_id": "", "remote_nets": [], "remote_dns": [],
     "radius_servers": [], "ssid": None, "full_tunnel": True, "allow_support": True,
-    "preferred_vlan": 50, "preferred_subnet": "172.20.50.0/24", "subnet_pool": "172.20.0.0/14",
+    # preferred_subnet leer = je Standort eindeutig aus der lokalen ID abgeleitet (siehe
+    # _site_subnet) – ein fester Vorschlag führt bei mehreren Heimstandorten derselben Firma zu
+    # doppelten Netzen auf der Gegenstelle (Antworten landen im falschen Tunnel)
+    "preferred_vlan": 50, "preferred_subnet": "", "subnet_pool": "172.20.0.0/14",
     "transfer_pool": "10.255.0.0/16",
+    # bei der Gegenstelle schon vergebene Netze (andere Heimstandorte, Filialen) – werden gemieden
+    "taken_subnets": [],
     # Objektnamen – leer = aus „firma“ abgeleitet (für bereits vorhandene Objekte überschreiben)
     "group_name": "", "zone_name": "", "net_name": "", "radius_name": "", "tunnel_name": "",
 }
@@ -69,6 +74,7 @@ class S2SConfig:
     preferred_subnet: str
     subnet_pool: str
     transfer_pool: str
+    taken_subnets: list[str] = field(default_factory=list)
     group_name: str = ""
     zone_name: str = ""
     net_name: str = ""
@@ -148,13 +154,18 @@ def validate_input(d: dict[str, Any]) -> dict[str, str]:
         errors["radius_servers"] = "invalid_ips"
     if d.get("ssid") and not split_list(d.get("radius_servers")):
         errors["ssid"] = "ssid_needs_radius"
+    try:
+        for n in split_list(d.get("taken_subnets")):
+            ipaddress.ip_network(n, strict=False)
+    except ValueError:
+        errors["taken_subnets"] = "invalid_nets"
     for key in ("preferred_subnet", "subnet_pool", "transfer_pool"):
-        if key in d:
+        if key in d and str(d[key] or "").strip():
             try:
                 ipaddress.ip_network(str(d[key]), strict=True)
             except ValueError:
                 errors[key] = "invalid_net"
-    if "preferred_subnet" in d and not errors.get("preferred_subnet") and \
+    if str(d.get("preferred_subnet") or "").strip() and not errors.get("preferred_subnet") and \
             ipaddress.ip_network(str(d["preferred_subnet"])).prefixlen != 24:
         errors["preferred_subnet"] = "need_24"
     return errors
@@ -162,11 +173,14 @@ def validate_input(d: dict[str, Any]) -> dict[str, str]:
 
 def normalize(d: dict[str, Any]) -> dict[str, Any]:
     out = dict(d)
-    for key in ("remote_nets", "remote_dns", "radius_servers"):
+    for key in ("remote_nets", "remote_dns", "radius_servers", "taken_subnets"):
         if key in out:
             out[key] = split_list(out[key])
-    if "remote_nets" in out:
-        out["remote_nets"] = [str(ipaddress.ip_network(n, strict=False)) for n in out["remote_nets"]]
+    for key in ("remote_nets", "taken_subnets"):
+        if key in out:
+            out[key] = [str(ipaddress.ip_network(n, strict=False)) for n in out[key]]
+    if isinstance(out.get("preferred_subnet"), str):
+        out["preferred_subnet"] = out["preferred_subnet"].strip()
     for key in ("firma", "peer_fqdn", "local_id", "ssid"):
         if isinstance(out.get(key), str):
             out[key] = out[key].strip()
@@ -232,6 +246,22 @@ def _free_subnet(preferred: str, pool: str, used: list[str]) -> str | None:
     if not _overlaps(str(pref), used):
         return str(pref)
     for cand in ipaddress.ip_network(pool).subnets(new_prefix=24):
+        if not _overlaps(str(cand), used):
+            return str(cand)
+    return None
+
+
+def _site_subnet(seed: str, pool: str, used: list[str]) -> str | None:
+    """Je Standort eindeutiges /24 aus dem Pool (stabil aus der lokalen ID abgeleitet).
+
+    Mehrere Heimstandorte derselben Firma bekämen sonst alle denselben Vorschlag – auf der
+    Gegenstelle gibt es das Netz dann doppelt und Antworten gehen in den falschen Tunnel.
+    """
+    import hashlib  # noqa: PLC0415
+
+    cands = list(ipaddress.ip_network(pool).subnets(new_prefix=24))
+    start = int(hashlib.sha256(seed.strip().lower().encode()).hexdigest(), 16) % len(cands)
+    for cand in cands[start:] + cands[:start]:
         if not _overlaps(str(cand), used):
             return str(cand)
     return None
@@ -480,6 +510,10 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
     if net:
         firma_cidr = _net(net["ip_subnet"]).with_prefixlen
         r.ok(f"Netz „{cfg.net}“ vorhanden ({firma_cidr}, VLAN {net.get('vlan')}) – unverändert")
+        if clash := _overlaps(firma_cidr, cfg.taken_subnets + cfg.remote_nets):
+            r.warn(f"Netz „{cfg.net}“ ({firma_cidr}) überschneidet sich mit {', '.join(clash)} – "
+                   "bei der Gegenstelle bereits vergeben, Antworten landen im falschen Tunnel. "
+                   f"Netz „{cfg.net}“ auf ein freies /24 umstellen [S12]")
         if zone_of_network(data, net) != z_firma:
             r.warn(f"Netz „{cfg.net}“ liegt nicht in Zone „{cfg.zone}“")
         if not net.get("dhcpd_dns_enabled") or net.get("dhcpd_dns_1") not in cfg.remote_dns:
@@ -490,8 +524,12 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
         vlan = cfg.preferred_vlan
         while vlan in used_vlans:
             vlan += 1
-        firma_cidr = _free_subnet(cfg.preferred_subnet, cfg.subnet_pool,
-                                  local + cfg.remote_nets + [cfg.transfer_pool])
+        avoid = local + cfg.remote_nets + cfg.taken_subnets + [cfg.transfer_pool]
+        if cfg.preferred_subnet:
+            firma_cidr = _free_subnet(cfg.preferred_subnet, cfg.subnet_pool, avoid)
+        else:
+            firma_cidr = _site_subnet(cfg.local_id or coordinator.client.host,
+                                      cfg.subnet_pool, avoid)
         if not firma_cidr:
             raise S2SError(f"Kein freies /24 in {cfg.subnet_pool}")
         hosts = list(ipaddress.ip_network(firma_cidr).hosts())
@@ -654,10 +692,16 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
         f"{f} -> Tunnel erlauben",
         f"Netz {cfg.net} darf in den Tunnel ({f}-Netze{' + Internet' if cfg.full_tunnel else ''})",
         "ALLOW", _side(z_firma), _side(z_vpn), respond=True)]
+    # Kein „Internet lokal blocken“ mehr: UniFi wendet eine Zone-Firma→External-Sperre auch auf
+    # Verkehr an, den die Policy-Route in den Tunnel schickt – der Full Tunnel wäre tot. Gegen
+    # Verkehr am Tunnel vorbei schützt der Kill-Switch der Policy-Routes.
     if cfg.full_tunnel:
-        defs.append(_policy(f"{f} -> Internet lokal blocken",
-                            f"Full Tunnel: Netz {cfg.net} nur über die Gegenstelle ins Internet",
-                            "BLOCK", _side(z_firma), _side(z_ext), log=True))
+        old = next((p for p in pols if p.get("name") == f"{f} -> Internet lokal blocken"
+                    and p.get("enabled")), None)
+        if old:
+            r.warn(f"Regel „{old['name']}“ (aus einer früheren Version) blockiert auch den Full "
+                   "Tunnel – bitte deaktivieren; der Kill-Switch der Policy-Routes verhindert "
+                   "Verkehr am Tunnel vorbei [S13]")
     if cfg.radius_servers and mgmt_zone:
         defs.append(_policy(f"Access Points -> {f} RADIUS erlauben",
                             "Einzige Ausnahme vom Heimnetz in den Tunnel: RADIUS der Access Points",
@@ -742,6 +786,7 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
         "psk": psk, "radius_secret": rad_secret, "transfer": transfer,
         "sophos_xfrm": sophos_xfrm, "transfer_net": t_net.with_prefixlen if t_net else "?",
         "net_name": cfg.net, "firma_cidr": firma_cidr, "ap_ips": ap_ips,
+        "taken_subnets": cfg.taken_subnets,
         "aps": [(d.get("name") or d.get("mac"), d["ip"]) for d in aps],
         "remote_nets": cfg.remote_nets, "radius_servers": cfg.radius_servers,
         "remote_dns": cfg.remote_dns, "ssid": cfg.ssid, "tunnel": cfg.tunnel,
@@ -850,6 +895,11 @@ def guide_markdown(v: dict[str, Any], report: Report | None = None) -> str:
           f"| {v['firma_cidr']} | Netz „{net}“ |"]
     if has_rad:
         L += [f"| {ip}/32 | RADIUS-Antworten an Access Point |" for ip in v["ap_ips"]]
+    L += ["", f"**Vorher prüfen:** {v['firma_cidr']} darf auf der Sophos **noch nicht** über einen "
+          "anderen Tunnel (anderer Heimstandort, Filiale) geroutet sein – sonst gehen die Antworten "
+          "dorthin. Advanced Shell: `ip route get " + str(v["firma_cidr"]).split("/")[0] + "` muss "
+          "nach dem Anlegen **xfrmN** dieser Verbindung zeigen. Bei Überschneidung auf der UniFi ein "
+          "anderes Netz wählen (Assistent: „Bei der Gegenstelle bereits vergebene Netze“)."]
     L += ["", "*Routing → Route precedence:* **Static routes vor SD-WAN routes** – sonst läuft "
           "Antwortverkehr ggf. über WAN statt xfrm.", "",
           "## 5. Firewall-Regeln",
@@ -914,6 +964,9 @@ def guide_markdown(v: dict[str, Any], report: Report | None = None) -> str:
           "| Phase 1 kommt nicht hoch, `AUTHENTICATION_FAILED` | PSK oder IDs (FQDN beidseitig) |",
           "| `NO_PROPOSAL_CHOSEN` | IKEv2, AES256/SHA2 256, DH 19 beidseitig; UniFi auf IKEv1? |",
           "| Tunnel oben, kein Verkehr | Statische Routen auf xfrmN, Route precedence, Regel 1 |",
+          "| Pakete kommen auf xfrmN an, Antworten gehen über ein **anderes** xfrm | Netz "
+          f"{v['firma_cidr']} ist bei der Sophos doppelt vergeben (`tcpdump -ni any host <Client-IP>`) "
+          "– auf der UniFi umnummerieren |",
           f"| Ping auf {uni_ip} geht nicht | xfrm-IP/Maske, Zone VPN, UniFi-Tunnel aktiv |"]
     if has_rad:
         L += ["| WLAN-Anmeldung hängt | NPS-Clients = AP-IPs, RADIUS-Regel, /32-Routen, MASQ nur WAN |",

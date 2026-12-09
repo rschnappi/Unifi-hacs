@@ -452,12 +452,17 @@ data: {network: Benjamin, app: TikTok, blocked: true}
 *Einstellungen → Geräte & Dienste → UniFi Controller Manager → ⋮ → **Site-to-Site-Tunnel einrichten***
 
 Der Assistent fragt Gegenstelle, Firmennetze, DNS, RADIUS/WLAN und die Heimseite (VLAN, Subnetze)
-ab, zeigt eine **Vorschau** (was vorhanden ist, was angelegt würde, Stolpersteine S1–S11) und
+ab, zeigt eine **Vorschau** (was vorhanden ist, was angelegt würde, Stolpersteine S1–S13) und
 
 - **A** legt auf Wunsch die UniFi-Seite an: Adressliste, Zone, Netz mit Firmen-DNS, RADIUS-Profil,
   IPsec-Tunnel (IKEv2/VTI, deaktiviert), Policy-Based Routes mit Kill-Switch, Firewall-Regeln
   (strikte Trennung vom Heimnetz) und WLAN mit Firmen-RADIUS (deaktiviert). Vorher Controller-Backup.
   Vorhandenes wird nie verändert.
+  Das Firmennetz bekommt je Standort ein **eigenes /24** (aus der lokalen ID abgeleitet) – mehrere
+  Heimbüros derselben Firma dürfen nie dasselbe Netz haben, sonst schickt die Firmen-Firewall die
+  Antworten in den falschen Tunnel. Bei der Gegenstelle schon vergebene Netze können angegeben
+  werden („Bei der Gegenstelle bereits vergebene Netze“). Full Tunnel ohne eigene Sperrregel
+  Firma → Internet: den Schutz gegen Verkehr am Tunnel vorbei übernimmt der Kill-Switch.
 - **B** erzeugt die **Anleitung für die Sophos** mit allen Werten (PSK, Transfernetz/XFRM, Routen,
   Regeln, NAT, NPS) als druckbares HTML und Markdown – Download-Link in der HA-Benachrichtigung,
   Datei unter `/config/unifi_controller/site_to_site/`.

@@ -934,6 +934,10 @@ site_to_site:
       example: 172.20.50.0/24
       selector:
         text: {}
+    taken_subnets:
+      example: 172.20.50.0/24, 172.20.60.0/24
+      selector:
+        text: {}
     subnet_pool:
       example: 172.20.0.0/14
       selector:
