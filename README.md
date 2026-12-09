@@ -463,6 +463,9 @@ ab, zeigt eine **Vorschau** (was vorhanden ist, was angelegt würde, Stolperstei
   Antworten in den falschen Tunnel. Bei der Gegenstelle schon vergebene Netze können angegeben
   werden („Bei der Gegenstelle bereits vergebene Netze“). Full Tunnel ohne eigene Sperrregel
   Firma → Internet: den Schutz gegen Verkehr am Tunnel vorbei übernimmt der Kill-Switch.
+  Mit **„Bekannte Fehler korrigieren“** repariert ein erneuter Lauf vorhandene Tunnel früherer
+  Versionen: Sperrregel „… -> Internet lokal blocken“ wird deaktiviert, die lokale Tunnel-IP auf
+  die WAN-IP gesetzt. Ohne diese Option (bzw. „Umbenennen“) bleibt Vorhandenes unverändert.
 - **B** erzeugt die **Anleitung für die Sophos** mit allen Werten (PSK, Transfernetz/XFRM, Routen,
   Regeln, NAT, NPS) als druckbares HTML und Markdown – Download-Link in der HA-Benachrichtigung,
   Datei unter `/config/unifi_controller/site_to_site/`.

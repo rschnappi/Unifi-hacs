@@ -208,13 +208,16 @@ class Report:
     def ren(self, t: str) -> None:
         self.steps.append(("ren" if self.apply else "plan_ren", t))
 
+    def fix(self, t: str) -> None:
+        self.steps.append(("fix" if self.apply else "plan_fix", t))
+
     def warn(self, t: str) -> None:
         self.steps.append(("warn", t))
         self.warnings.append(t)
 
     def markdown(self) -> str:
         icon = {"ok": "✅", "neu": "🆕", "plan": "➕", "warn": "⚠️", "info": "ℹ️",
-                "ren": "✏️", "plan_ren": "✏️"}
+                "ren": "✏️", "plan_ren": "✏️", "fix": "🔧", "plan_fix": "🔧"}
         return "\n".join(f"{icon[s]} {t}" for s, t in self.steps)
 
     @property
@@ -224,6 +227,10 @@ class Report:
     @property
     def renamed(self) -> list[str]:
         return [t for s, t in self.steps if s in ("ren", "plan_ren")]
+
+    @property
+    def repaired(self) -> list[str]:
+        return [t for s, t in self.steps if s in ("fix", "plan_fix")]
 
 
 # ---------------------------------------------------------------------- Hilfen
@@ -359,11 +366,14 @@ def _local_wan_ip(coordinator: Any) -> str | None:
 
 
 async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
-                    backup: bool = True, rename: bool = False) -> Report:
+                    backup: bool = True, rename: bool = False,
+                    repair: bool = False) -> Report:
     """apply=False → nur prüfen und planen (Dry-Run).
 
-    rename=True → vorhandene, am Inhalt erkannte Objekte bekommen die neuen Namen
-    (das Einzige, was an Vorhandenem geändert wird).
+    rename=True → vorhandene, am Inhalt erkannte Objekte bekommen die neuen Namen.
+    repair=True → bekannte Fehler früherer Versionen an vorhandenen Objekten beheben
+    (Sperrregel „Internet lokal blocken“ aus, lokale Tunnel-IP = WAN-IP). Ohne diese beiden
+    Optionen wird an Vorhandenem nichts geändert.
     """
     r = Report(apply=apply)
     hass = coordinator.hass
@@ -453,6 +463,18 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
             return await coro_factory()
         except UniFiApiError as err:
             raise S2SError(f"{label}: {err}") from err
+
+    async def repair_obj(what: str, hint: str, coro_factory) -> None:
+        """Bekannten Fehler an Vorhandenem beheben (Option) oder nur melden."""
+        if not repair:
+            r.warn(f"{what} – {hint}; mit „Bekannte Fehler korrigieren“ behebt das der Assistent")
+            return
+        r.fix(what)
+        if apply:
+            try:
+                await coro_factory()
+            except UniFiApiError as err:
+                r.warn(f"{what}: nicht korrigiert – {err}")
 
     async def same_or_rename(what: str, old: str, new: str, coro_factory) -> None:
         """Vorhandenes Objekt: Name gleich → ok, sonst umbenennen (Option) oder Hinweis."""
@@ -609,9 +631,13 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
                    f"{cfg.peer_fqdn} ({peer_ip})")
         if tun.get("ipsec_key_exchange") not in (None, "ikev2"):
             r.warn("Tunnel: IKE-Version nicht IKEv2 – in der UI prüfen [S5]")
-        if local_wan and tun.get("ipsec_local_ip") and tun.get("ipsec_local_ip") != local_wan:
-            r.warn(f"Tunnel: lokale IP {tun.get('ipsec_local_ip')} ≠ aktuelle WAN-IP {local_wan} "
-                   "– in der UI anpassen, sonst baut der Tunnel nicht auf")
+        if (local_wan and tun.get("ipsec_dynamic_routing")
+                and tun.get("ipsec_local_ip") != local_wan):
+            await repair_obj(
+                f"Tunnel: lokale IP {tun.get('ipsec_local_ip') or '(leer)'} → WAN-IP {local_wan}",
+                "ohne passende lokale IP baut ein routenbasierter Tunnel ab Network 11.1.58 nicht "
+                "auf", lambda: coordinator.async_update_object(
+                    "networks", tun, {"ipsec_local_ip": local_wan}, refresh=False))
         tun_id = tun["_id"]
     else:
         used_t = local + cfg.remote_nets + [firma_cidr] + wg + [
@@ -699,9 +725,11 @@ async def async_run(coordinator: UniFiCoordinator, cfg: S2SConfig, apply: bool,
         old = next((p for p in pols if p.get("name") == f"{f} -> Internet lokal blocken"
                     and p.get("enabled")), None)
         if old:
-            r.warn(f"Regel „{old['name']}“ (aus einer früheren Version) blockiert auch den Full "
-                   "Tunnel – bitte deaktivieren; der Kill-Switch der Policy-Routes verhindert "
-                   "Verkehr am Tunnel vorbei [S13]")
+            await repair_obj(
+                f"Regel „{old['name']}“ deaktivieren (blockiert auch den Full Tunnel) [S13]",
+                "der Kill-Switch der Policy-Routes verhindert Verkehr am Tunnel vorbei",
+                lambda old=old: coordinator.async_update_object(
+                    "firewall_policies", old, {"enabled": False}, refresh=False))
     if cfg.radius_servers and mgmt_zone:
         defs.append(_policy(f"Access Points -> {f} RADIUS erlauben",
                             "Einzige Ausnahme vom Heimnetz in den Tunnel: RADIUS der Access Points",
@@ -1110,6 +1138,9 @@ async def async_publish(coordinator: UniFiCoordinator, cfg: S2SConfig, report: R
         if report.created:
             lines.append("\n**" + ("Angelegt" if report.apply else "Würde angelegt") + ":**")
             lines += [f"- {t}" for t in report.created]
+        if report.repaired:
+            lines += ["", "Korrigiert:" if report.apply else "Würde korrigiert:"]
+            lines += [f"- {t}" for t in report.repaired]
         if report.renamed:
             lines.append("\n**" + ("Umbenannt" if report.apply else "Würde umbenannt") + ":**")
             lines += [f"- {t}" for t in report.renamed]
@@ -1136,6 +1167,7 @@ async def async_publish(coordinator: UniFiCoordinator, cfg: S2SConfig, report: R
                         notification_id=f"{DOMAIN}_s2s_guide_{name}")
     return {"anleitung_html": url_html, "anleitung_md": url_md, "datei": md_path,
             "angelegt": report.created, "umbenannt": report.renamed,
+            "korrigiert": report.repaired,
             "hinweise": report.warnings,
             "ablauf": [f"{s}: {t}" for s, t in report.steps]}
 
