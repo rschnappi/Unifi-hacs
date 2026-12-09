@@ -682,6 +682,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         vol.Optional("allow_support", default=True): cv.boolean,
         vol.Optional("preferred_vlan"): vol.All(vol.Coerce(int), vol.Range(min=2, max=4009)),
         vol.Optional("preferred_subnet"): cv.string,
+        vol.Optional("taken_subnets"): vol.Any(cv.string, [cv.string]),
         vol.Optional("subnet_pool"): cv.string,
         vol.Optional("transfer_pool"): cv.string,
         vol.Optional("group_name"): cv.string,
