@@ -1,7 +1,7 @@
 # Offizielle UniFi Network API
 
 Ab Network 9 hat UniFi eine offizielle, dokumentierte API (`/proxy/network/integration/v1`).
-Geprüft gegen **UniFi Network API 11.2.48** (identisch mit 11.1.61/11.1.58 – gleiche 79 Endpunkte und Felder, nur das Beispiel für `basicDataRateKbpsByFrequencyGHz` nennt jetzt auch 6 GHz; neu in 11.1.58: Hotspot-Gäste-Endpunkte, siehe unten; sonst identisch mit 11.1.50/11.1.47/11.0.99/11.0.97/11.0.94; seit 11.1.47 Doku der ausgehenden Hotspot-Webhooks; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
+Geprüft gegen **UniFi Network API 11.2.51** (Doku wortgleich mit 11.2.48; diese identisch mit 11.1.61/11.1.58 – gleiche 79 Endpunkte und Felder, nur das Beispiel für `basicDataRateKbpsByFrequencyGHz` nennt jetzt auch 6 GHz; neu in 11.1.58: Hotspot-Gäste-Endpunkte, siehe unten; sonst identisch mit 11.1.50/11.1.47/11.0.99/11.0.97/11.0.94; seit 11.1.47 Doku der ausgehenden Hotspot-Webhooks; gegenüber 11.0.89: gleiche 72 Endpunkte, gleiche Geräte-/Port-/Client-Aktionen, alle genutzten Felder unverändert). Die Integration nutzt sie zusätzlich zur internen
 Legacy-/v2-API, und zwar dort, wo sie mehr kann. Ohne diese API (ältere Controller) läuft alles
 wie bisher weiter.
 
@@ -62,7 +62,7 @@ Kinderprofil-Netze (das offizielle Anlage-Schema für Gateway-Netze ist nicht do
 
 ## Was intern bleiben muss
 
-Für folgende Bereiche hat die offizielle API (11.2.48) keine Endpunkte: Traffic-Regeln und
+Für folgende Bereiche hat die offizielle API (11.2.51) keine Endpunkte: Traffic-Regeln und
 -Routen (App-Sperren), Portweiterleitungen, statische Routen, QoS, Port-Profile, bekannte
 Clients (Netz-Zuordnung, Sperren), WireGuard-Zugänge, System-Log, Flows, Speedtest, Backups,
 LED/Locate und die Live-Statistik (Signal, AP, Temperaturen, Portfehler, Durchsatz).
