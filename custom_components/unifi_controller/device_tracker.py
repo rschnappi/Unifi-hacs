@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import UniFiConfigEntry
-from .presence_entities import presence_entities
+from .presence_entities import tracker_entities
 
 
 async def async_setup_entry(
@@ -13,5 +13,4 @@ async def async_setup_entry(
     entry: UniFiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    for sid, ents in presence_entities(entry.runtime_data, "device_tracker").items():
-        async_add_entities(ents, config_subentry_id=sid)
+    async_add_entities(tracker_entities(entry.runtime_data))

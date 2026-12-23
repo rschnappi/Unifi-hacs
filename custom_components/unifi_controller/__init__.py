@@ -20,6 +20,7 @@ from .entity import client_device_mac
 from .kids import KidManager
 from .logs import LogManager
 from .presence import PresenceManager
+from .presence_entities import async_prepare_trackers
 from .resources import SWITCH_GROUPS, object_name, switch_suffix
 from .services import async_setup_services
 
@@ -61,6 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
     await coordinator.kids.async_setup()
     coordinator.presence = PresenceManager(hass, coordinator)
     await coordinator.presence.async_setup()
+    async_prepare_trackers(hass, coordinator)
     from .hotspot import Hotspot  # noqa: PLC0415
 
     coordinator.hotspot = Hotspot(hass, entry, coordinator)
