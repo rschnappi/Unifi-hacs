@@ -33,6 +33,7 @@ from homeassistant.helpers.event import (
     async_track_point_in_time,
     async_track_time_change,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -248,7 +249,8 @@ class Kid:
             # („unavailable“) – noch nicht abfragbar. Später erneut versuchen statt warnen.
             ready = [c for c in cals if (s := self.hass.states.get(c))
                      and s.state != STATE_UNAVAILABLE]
-            if len(ready) < len([c for c in cals if self.hass.states.get(c)]):
+            # Beim Start fehlen sie zunächst ganz (gelöschte Kalender: nach 10 Versuchen Schluss).
+            if len(ready) < len(cals):
                 self._cal_pending = True
             cals = ready
             if not cals:
@@ -432,7 +434,15 @@ class Kid:
             t = self.get_time(key)
             self._unsubs.append(async_track_time_change(
                 self.hass, handler, hour=t.hour, minute=t.minute, second=t.second))
-        # Plan nach Mitternacht neu berechnen (Kalender kann sich geändert haben)
+        # Stündlich neu berechnen: Kalender ändern sich und sind nach dem Start erst leer
+        self._unsubs.append(async_track_time_change(
+            self.hass, self._on_calendar_retry, minute=2, second=0))
+        if not self.hass.is_running:
+            @callback
+            def _started(_hass: HomeAssistant) -> None:
+                self._unsubs.append(async_call_later(self.hass, 60, self._on_calendar_retry))
+
+            self._unsubs.append(async_at_started(self.hass, _started))
         self._unsubs.append(async_track_time_change(
             self.hass, self._on_new_day, hour=0, minute=1, second=0))
         self.hass.async_create_task(self.async_refresh_plan())

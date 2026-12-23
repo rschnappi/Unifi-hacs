@@ -174,3 +174,27 @@ async def test_request_denied(hass, kid, freezer):
     freezer.tick(timedelta(minutes=16))
     await ask(hass, kid)
     assert kid.request.status == "wartet"
+
+
+async def test_plan_waits_for_calendar(hass, kid, freezer):
+    """Fehlt der Kalender nach dem Start noch, wird der Plan später neu berechnet."""
+    from homeassistant.core import SupportsResponse
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    day = dt_util.start_of_local_day()
+    while day.weekday() != 0:           # Montag: morgen ist kein Wochenende
+        day += timedelta(days=1)
+    freezer.move_to(day + timedelta(hours=15))
+    await kid.async_set_free_days(calendars=["calendar.ferien"])
+    assert kid.plan["free_tomorrow"] is False
+
+    async def events(_call):
+        return {"calendar.ferien": {"events": [{"summary": "Ferien"}]}}
+
+    hass.services.async_register("calendar", "get_events", events,
+                                 supports_response=SupportsResponse.ONLY)
+    hass.states.async_set("calendar.ferien", "off")
+    freezer.tick(timedelta(seconds=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert kid.plan["reason"] == "Ferien"
