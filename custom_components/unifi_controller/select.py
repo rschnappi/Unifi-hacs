@@ -42,7 +42,7 @@ async def async_setup_entry(
         for mac, user in coordinator.data.users.items():
             if mac in coordinator.data.devices:   # UniFi-Geräte haben ihr eigenes Gerät
                 continue
-            if mac in online or (user.get("last_seen") or 0) >= cutoff:
+            if user.get("name") or mac in online or (user.get("last_seen") or 0) >= cutoff:
                 yield ClientNetworkSelect(coordinator, mac)
 
     async_add_dynamic(coordinator, async_add_entities, factory)

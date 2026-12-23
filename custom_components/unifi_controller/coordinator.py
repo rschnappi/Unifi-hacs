@@ -168,6 +168,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         from .tunnel import TunnelWatch  # noqa: PLC0415
 
         self.tunnels = TunnelWatch(self)
+        self.removed_ids: set[str] = set()     # aufgeräumte Unique-IDs, siehe cleanup.py
         self.offline: Any = None  # OfflineWatch, wird in __init__.py gesetzt
         self.traffic: Any = None  # ClientTraffic (Option), wird in __init__.py gesetzt
         self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
@@ -202,14 +203,25 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
 
     async def _async_update_data(self) -> UniFiData:
         prev = self.data or UniFiData()
+        first = self.data is None
+        started = time.monotonic()
         names = ("sysinfo", "health", "devices", "clients")
-        results = await asyncio.gather(
+        config_due = self._force_config or \
+            started - self._last_config >= self._config_interval
+        # Beim Start alles Unabhängige gleichzeitig, sonst der Reihe nach (schont den Controller)
+        extra = []
+        if first:
+            extra = [self._fetch_config(prev.config)]
+            if self.logs is not None:
+                extra.append(self.logs.async_poll())
+        *results, config_res, logs_res = [*await asyncio.gather(
             self.client.get_sysinfo(),
             self.client.get_health(),
             self.client.get_devices(),
             self.client.get_clients(),
+            *extra,
             return_exceptions=True,
-        )
+        ), None, None][:6]
         fresh: dict[str, Any] = {}
         for name, res in zip(names, results, strict=True):
             if isinstance(res, UniFiAuthError):
@@ -233,11 +245,13 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         devices_idx = _index(fresh["devices"], "mac") if fresh["devices"] is not None else prev.devices
         clients_idx = _index(fresh["clients"], "mac") if fresh["clients"] is not None else prev.clients
 
+        for res in (config_res, logs_res):
+            if isinstance(res, BaseException):
+                raise res
         config = prev.config
-        now = time.monotonic()
-        if self._force_config or now - self._last_config >= self._config_interval:
-            config = await self._fetch_config(prev.config)
-            self._last_config = now
+        if first or config_due:
+            config = config_res if first else await self._fetch_config(prev.config)
+            self._last_config = time.monotonic()
             self._force_config = False
             try:
                 self.rules.check(config, self._failed)
@@ -252,16 +266,22 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
             config=config,
             vpn=await self._fetch_vpn(config, prev.vpn),
         )
-        if self.logs is not None:
+        if self.logs is not None and not first:
             await self.logs.async_poll()
         try:
             await self.new_clients.async_check(data.clients)
-            await self.apps.async_poll()
+            if first:
+                # gespeicherten Stand sofort zeigen, den langen Nachlauf im Hintergrund holen
+                await self.apps.async_start()
+            else:
+                await self.apps.async_poll()
             await self.tunnels.async_poll(data.config.get("networks", {}))
         except Exception:  # noqa: BLE001 – Zusatzfunktionen dürfen den Abruf nie stoppen
             _LOGGER.exception("Zusatzauswertung fehlgeschlagen")
         if self.traffic is not None:
             self.traffic.async_start(data)
+        if first:
+            _LOGGER.debug("Erster Abruf: %.1f s", time.monotonic() - started)
         return data
 
     async def _fetch_vpn(self, config: dict[str, dict[str, dict]],
@@ -316,8 +336,10 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
             else:
                 out[key] = _index(res, "_id")
         _link_zones(out)
-        await self._fetch_extras(out, prev)
-        await self._fetch_ipv4(out)
+        from .integration import async_fetch  # noqa: PLC0415
+
+        await asyncio.gather(self._fetch_extras(out, prev), self._fetch_ipv4(out),
+                             async_fetch(self, out, prev))
         return out
 
     def invalidate_ipv4(self) -> None:
@@ -403,9 +425,6 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
                 out[name] = _index(items, "_id")
         out["wg_users"] = wg
         _merge_speedtests(out, prev, now)
-        from .integration import async_fetch  # noqa: PLC0415
-
-        await async_fetch(self, out, prev)
 
     def find(self, dataset: str, ident: str) -> dict:
         """Objekt per _id oder eindeutigem Namen finden."""

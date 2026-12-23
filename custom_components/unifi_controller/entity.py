@@ -151,8 +151,11 @@ def async_add_dynamic(
     def _check() -> None:
         if not coordinator.data:
             return
-        new = [e for e in factory() if e.unique_id not in known]
+        # aufgeräumte Entitäten dürfen zurückkommen (z. B. gleichnamige Regel neu angelegt)
+        removed = coordinator.removed_ids
+        new = [e for e in factory() if e.unique_id not in known or e.unique_id in removed]
         if new:
+            removed.difference_update(e.unique_id for e in new)
             known.update(e.unique_id for e in new)
             async_add_grouped(coordinator, add_entities, new)
 
