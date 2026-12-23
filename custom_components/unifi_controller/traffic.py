@@ -79,9 +79,13 @@ def summarize_flows(flows: Iterable[dict]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
-def summarize_sessions(sessions: Iterable[dict], names: dict[str, dict]) -> list[dict[str, Any]]:
+def summarize_sessions(sessions: Iterable[dict], names: dict[str, dict],
+                       wired: bool = False) -> list[dict[str, Any]]:
+    """Neueste zuerst. WLAN-Clients: ohne die Sitzungen, die nur das Gateway zählt – sie haben
+    keinen Access Point und laufen weiter, während das Gerät schläft."""
     out = []
-    for s in sorted(sessions, key=lambda s: -(s.get("assoc_time") or 0))[:SHOWN]:
+    rows = [s for s in sessions if wired or s.get("ap_mac")]
+    for s in sorted(rows, key=lambda s: -(s.get("assoc_time") or 0))[:SHOWN]:
         start, duration = s.get("assoc_time"), int(s.get("duration") or 0)
         if not start:
             continue
@@ -219,7 +223,7 @@ class ClientTraffic:
                 "source_mac": [mac]}),
             request("POST", "stat/session", {
                 "type": "all", "start": int(now - SESSION_DAYS * 86400), "end": int(now),
-                "mac": mac, "_limit": SHOWN, "_sort": "-assoc_time"}),
+                "mac": mac, "_limit": 3 * SHOWN, "_sort": "-assoc_time"}),
             return_exceptions=True)
         # Einzelne Funktion nicht verfügbar → die andere trotzdem zeigen
         for res in (flows, sessions):
@@ -233,7 +237,7 @@ class ClientTraffic:
         if not isinstance(sessions, BaseException):
             self.sessions[mac] = summarize_sessions(
                 (s for s in sessions or [] if str(s.get("mac") or "").lower() == mac),
-                data.devices)
+                data.devices, wired=bool((data.users.get(mac) or {}).get("is_wired")))
 
     # ---- Auswertung ----------------------------------------------------------------------
     def last_days(self, mac: str, count: int) -> dict[str, list[int]]:

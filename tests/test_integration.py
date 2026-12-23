@@ -387,6 +387,7 @@ async def test_client_traffic(hass, controller, make_entry, setup, hass_storage)
         "v2/traffic": usage, "v2/traffic-flows": flows,
         "stat/session": lambda _p, pl: [
             {"mac": pl["mac"], "assoc_time": now - 9000, "duration": 60, "ap_mac": AP},
+            {"mac": pl["mac"], "assoc_time": now - 90000, "duration": 89000},
             {"mac": pl["mac"], "assoc_time": now - 600, "duration": 120, "ap_mac": AP}]})
     entry = make_entry(client_details=True, client_traffic=True)
     await setup(entry)
