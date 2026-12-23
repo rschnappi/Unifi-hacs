@@ -75,7 +75,7 @@ Drei Bereiche: **Allgemein & Schalter**, **Logs & Fail2Ban**, **Länder-Blocking
 | Abfrageintervall Konfiguration | 120 s | Netze, Policies, WLANs … – nach jedem Schreibzugriff sofort |
 | Schalter anlegen für | alle | welche Objektgruppen als Schalter erscheinen |
 | Sperr-Schalter für benannte Clients | aus | ein Schalter pro Client mit Namen |
-| Live-Werte für benannte Clients | aus | je Client *Online*, *WLAN-Signal* (ab 3 dB Änderung) und *Verbunden mit* (Access Point/Switch-Port) am Client-Gerät |
+| Live-Werte für benannte Clients | aus | je Client *Online*, *Letzte Verbindung* (solange verbunden alle 15 min aktualisiert), *WLAN-Signal* (ab 3 dB Änderung) und *Verbunden mit* (Access Point/Switch-Port) am Client-Gerät |
 | Benachrichtigung bei neuem Gerät | an | siehe *Diagnose* |
 | Kindernetze | Zone „Kinder“ | App-Nutzung + App-Sperren |
 | VPN-Endpunkt | WAN-IP | Hostname für neue VPN-Zugänge |
