@@ -15,7 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .api import UniFiClient, async_get_api_key
 from .areas import async_assign_areas
-from .const import CONF_KID_NETWORKS, CONF_SITE, DOMAIN, PLATFORMS
+from .const import CONF_CLIENT_TRAFFIC, CONF_KID_NETWORKS, CONF_SITE, DOMAIN, PLATFORMS
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import client_device_mac
 from .exposure import async_unexpose_switches
@@ -56,6 +56,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
 
     coordinator.port_errors = PortErrors(hass, entry.entry_id)
     await coordinator.port_errors.async_load()
+    if entry.options.get(CONF_CLIENT_TRAFFIC):
+        from .traffic import ClientTraffic  # noqa: PLC0415
+
+        coordinator.traffic = ClientTraffic(coordinator)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     _async_migrate_legacy_ids(hass, entry, coordinator)
@@ -247,6 +251,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> bo
     if (presence := getattr(entry.runtime_data, "presence", None)) is not None:
         presence.async_unload()
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok and entry.runtime_data.traffic is not None:
+        await entry.runtime_data.traffic.async_unload()
     if ok and entry.runtime_data.logs:
         await hass.async_add_executor_job(entry.runtime_data.logs.close)
     return ok

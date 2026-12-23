@@ -18,7 +18,7 @@ TIMEOUT = 25
 ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 RETRY_DELAY = 0.5
 # lesende POST-Abfragen dürfen wie GET wiederholt werden
-READ_POSTS = ("v2/system-log/", "v2/traffic-flows", "stat/report/", "stat/sitedpi", "stat/stadpi")
+READ_POSTS = ("v2/system-log/", "v2/traffic-flows", "stat/report/", "stat/session", "stat/sitedpi", "stat/stadpi")
 
 
 class UniFiApiError(HomeAssistantError):

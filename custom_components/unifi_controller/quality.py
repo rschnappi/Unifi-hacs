@@ -17,7 +17,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import CONF_CLIENT_DETAILS
-from .coordinator import UniFiCoordinator
+from .coordinator import UniFiCoordinator, UniFiData
 from .entity import ClientEntity, DeviceEntity, client_name, prefix
 
 BANDS = {"ng": "2,4 GHz", "na": "5 GHz", "6e": "6 GHz"}
@@ -241,6 +241,7 @@ class ClientLastSeen(_ClientLive, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:lan-connect"
+    _unrecorded_attributes = frozenset({"letzte_verbindungen"})
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
         super().__init__(coordinator, mac, f"client_last_seen_{mac}", "Letzte Verbindung")
@@ -265,13 +266,22 @@ class ClientLastSeen(_ClientLive, SensorEntity):
     def native_value(self) -> datetime | None:
         return dt_util.utc_from_timestamp(int(self._shown)) if self._shown else None
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        traffic = self.coordinator.traffic
+        return {"letzte_verbindungen": traffic.sessions.get(self._mac, [])} if traffic else {}
+
 
 def detail_macs(coordinator: UniFiCoordinator) -> Iterator[str]:
     """Benannte Clients (ohne UniFi-Geräte), wenn die Option gewählt ist."""
     if not coordinator.config_entry.options.get(CONF_CLIENT_DETAILS):
         return
-    for mac, user in coordinator.data.users.items():
-        if user.get("name") and mac not in coordinator.data.devices:
+    yield from named_macs(coordinator.data)
+
+
+def named_macs(data: UniFiData) -> Iterator[str]:
+    for mac, user in data.users.items():
+        if user.get("name") and mac not in data.devices:
             yield mac
 
 

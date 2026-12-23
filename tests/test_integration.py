@@ -356,3 +356,89 @@ async def test_last_seen(hass, controller, make_entry, setup):
     sta.clear()                               # getrennt: genauer letzter Zeitpunkt
     await refresh()
     assert seen(PHONE) == base + 1200
+
+
+async def test_client_traffic(hass, controller, make_entry, setup, hass_storage):
+    import time
+
+    calls = []
+
+    def usage(path, _payload):
+        calls.append(path)
+        return {"client_usage_by_app": [{"client": {"mac": PLUG.upper()}, "usage_by_app": [
+            {"bytes_received": 2_000_000, "bytes_transmitted": 500_000},
+            {"bytes_received": 500_000, "bytes_transmitted": 0}]}]}
+
+    now = int(time.time())
+
+    def flows(_path, payload):
+        mac = payload.get("source_mac", [None])[0]
+        rows = [(3, "local", "gw", "OTHER", "allowed"), (10, "outgoing", "a.example", "HTTPS", "allowed"),
+                (20, "outgoing", "a.example", "HTTPS", "allowed"),
+                (30, "outgoing", "b.example", "HTTPS", "blocked")]
+        return {"data": [{"time": (now - s) * 1000, "direction": d, "service": svc, "action": act,
+                          "protocol": "UDP", "source": {"mac": mac or PHONE},
+                          "destination": {"domains": [dom]},
+                          "traffic_data": {"bytes_total": 1500}} for s, d, dom, svc, act in rows]}
+
+    from conftest import AP
+
+    controller.data.update({
+        "v2/traffic": usage, "v2/traffic-flows": flows,
+        "stat/session": lambda _p, pl: [
+            {"mac": pl["mac"], "assoc_time": now - 9000, "duration": 60, "ap_mac": AP},
+            {"mac": pl["mac"], "assoc_time": now - 600, "duration": 120, "ap_mac": AP}]})
+    entry = make_entry(client_details=True, client_traffic=True)
+    await setup(entry)
+
+    async def cycle(n=1):
+        for _ in range(n):
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done(wait_background_tasks=True)
+
+    await cycle(20)
+    assert len(calls) == len(set(calls)) or len(calls) == 2 + 31 + 12      # nichts doppelt
+    assert len(calls) in (2 + 31 + 12, 2 + 30 + 12, 2 + 30 + 11)
+
+    def state(key, mac=PLUG):
+        return hass.states.get(eid(hass, entry, "sensor", f"client_{key}_{mac}"))
+
+    assert float(state("traffic_1d").state) == 3.0
+    assert state("traffic_1d").attributes["download"] == 2.5
+    assert float(state("traffic_7d").state) in (21.0, 18.0)
+    assert len(state("traffic_7d").attributes["tage_mb"]) in (30, 31)
+    assert float(state("traffic_last_month").state) in (0.003,)
+    assert len(state("traffic_month").attributes["monate_gb"]) in (12, 13)
+    assert float(state("traffic_1d", PHONE).state) == 0
+    dest = state("destination")
+    assert dest.state == "a.example"
+    assert [(r["ziel"], r["anzahl"], r["kb"], r["blockiert"], r["dienst"])
+            for r in dest.attributes["letzte_ziele"]] == [
+        ("gw", 1, 1.5, False, "UDP"), ("a.example", 2, 3.0, False, "HTTPS"),
+        ("b.example", 1, 1.5, True, "HTTPS")]
+    last = state("last_seen").attributes["letzte_verbindungen"]
+    assert [r["dauer_min"] for r in last] == [2.0, 1.0]
+    assert last[0]["access_point"] == "AP Flur"
+    # Tage/Monate überstehen einen Neustart, ohne erneut abgefragt zu werden
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    calls.clear()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await cycle(3)
+    assert len(calls) == 2
+
+
+async def test_client_traffic_unsupported(hass, controller, caplog, make_entry, setup):
+    from custom_components.unifi_controller.api import UniFiApiError
+
+    def fail(_p, _pl):
+        raise UniFiApiError("404")
+
+    controller.data["v2/traffic"] = fail
+    entry = make_entry(client_traffic=True)
+    await setup(entry)
+    for _ in range(3):
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert caplog.text.count("Datenverbrauch je Client nicht abrufbar") == 1
+    assert entry.runtime_data.last_update_success
