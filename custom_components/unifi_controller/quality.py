@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -13,12 +14,14 @@ from homeassistant.const import (
     UnitOfPower,
 )
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util, slugify
 
 from .const import CONF_CLIENT_DETAILS
 from .coordinator import UniFiCoordinator
-from .entity import ClientEntity, DeviceEntity
+from .entity import ClientEntity, DeviceEntity, client_name, prefix
 
 BANDS = {"ng": "2,4 GHz", "na": "5 GHz", "6e": "6 GHz"}
+SEEN_STEP = 900    # s – solange ein Client verbunden ist, nur alle 15 min melden
 SIGNAL_STEP = 3   # dB – kleinere Schwankungen werden nicht gemeldet (schont die Datenbank)
 
 
@@ -157,6 +160,15 @@ def device_quality_sensors(coordinator: UniFiCoordinator) -> Iterator[SensorEnti
 class _ClientLive(ClientEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
+    def __init__(self, coordinator: UniFiCoordinator, mac: str, unique_suffix: str,
+                 name: str) -> None:
+        super().__init__(coordinator, mac, unique_suffix, name)
+        # Vorschlag für neue Entitäten: einheitlich ohne den Raum, den HA sonst voranstellt
+        user = coordinator.data.users.get(mac, {})
+        device_name = f"{prefix(coordinator.config_entry)} {client_name(user, mac)}"
+        domain = "binary_sensor" if isinstance(self, BinarySensorEntity) else "sensor"
+        self.entity_id = f"{domain}.{slugify(f'{device_name} {name}')}"
+
     @property
     def client(self) -> dict | None:
         return self.coordinator.data.clients.get(self._mac)
@@ -217,7 +229,41 @@ class ClientUplink(_ClientLive, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         c = self.client or {}
-        return {"wlan": c.get("essid"), "band": BANDS.get(c.get("radio")), "ip": c.get("ip")}
+        user = self.coordinator.data.users.get(self._mac, {})
+        since = _number(c.get("assoc_time"))
+        return {"wlan": c.get("essid"), "band": BANDS.get(c.get("radio")), "ip": c.get("ip"),
+                "verbunden_seit": dt_util.utc_from_timestamp(since).isoformat() if since else None,
+                "zuletzt_verbunden_mit": user.get("last_uplink_name")}
+
+
+class ClientLastSeen(_ClientLive, SensorEntity):
+    """Wann der Client zuletzt im Netz war – auch bei Batteriegeräten, die meist schlafen."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:lan-connect"
+
+    def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
+        super().__init__(coordinator, mac, f"client_last_seen_{mac}", "Letzte Verbindung")
+        self._seen = 0.0       # neuester bekannter Zeitpunkt
+        self._shown = 0.0
+        self._update()
+
+    def _update(self) -> None:
+        user = self.coordinator.data.users.get(self._mac, {})
+        client = self.client
+        self._seen = max(self._seen, *(_number((src or {}).get("last_seen")) or 0
+                                       for src in (user, client)))
+        if client is None or self._seen - self._shown >= SEEN_STEP:
+            self._shown = self._seen
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update()
+        super()._handle_coordinator_update()
+
+    @property
+    def native_value(self) -> datetime | None:
+        return dt_util.utc_from_timestamp(int(self._shown)) if self._shown else None
 
 
 def detail_macs(coordinator: UniFiCoordinator) -> Iterator[str]:
@@ -232,5 +278,6 @@ def detail_macs(coordinator: UniFiCoordinator) -> Iterator[str]:
 def client_sensors(coordinator: UniFiCoordinator) -> Iterator[SensorEntity]:
     for mac in detail_macs(coordinator):
         yield ClientUplink(coordinator, mac)
+        yield ClientLastSeen(coordinator, mac)
         if (coordinator.data.clients.get(mac) or {}).get("signal") is not None:
             yield ClientSignal(coordinator, mac)

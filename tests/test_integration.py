@@ -321,3 +321,38 @@ async def test_kid_own_devices(hass, make_entry, setup):
         == "SUBK"
     assert entry.runtime_data.presence.persons["SUBK"].macs == [KID_PHONE]
     assert {e.entity_id for e in er.async_entries_for_config_entry(ent, entry.entry_id)} == before
+
+
+async def test_last_seen(hass, controller, make_entry, setup):
+    from datetime import UTC, datetime
+
+    user, sta = controller.data["rest/user"], controller.data["stat/sta"]
+    base = 1_800_000_000
+    user[2]["last_seen"], user[0]["last_seen"], sta[0]["last_seen"] = base, base - 5000, base
+    entry = make_entry(client_details=True)
+    await setup(entry)
+
+    def seen(mac):
+        s = hass.states.get(eid(hass, entry, "sensor", f"client_last_seen_{mac}")).state
+        return int(datetime.fromisoformat(s).timestamp())
+
+    async def refresh():
+        entry.runtime_data._force_config = True
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    assert eid(hass, entry, "sensor", f"client_last_seen_{PLUG}") == \
+        "sensor.netz_steckdose_x_letzte_verbindung"
+    assert (seen(PLUG), seen(PHONE)) == (base, base)
+    user[2]["last_seen"] = base + 60          # schlafendes Gerät: sofort
+    sta[0]["last_seen"] = base + 600          # verbunden: erst nach 15 min
+    await refresh()
+    assert (seen(PLUG), seen(PHONE)) == (base + 60, base)
+    sta[0]["last_seen"] = base + 1000
+    await refresh()
+    assert seen(PHONE) == base + 1000
+    sta[0]["last_seen"] = base + 1200
+    await refresh()
+    sta.clear()                               # getrennt: genauer letzter Zeitpunkt
+    await refresh()
+    assert seen(PHONE) == base + 1200
