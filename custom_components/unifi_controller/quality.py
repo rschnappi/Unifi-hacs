@@ -286,5 +286,7 @@ def client_sensors(coordinator: UniFiCoordinator) -> Iterator[SensorEntity]:
     for mac in detail_macs(coordinator):
         yield ClientUplink(coordinator, mac)
         yield ClientLastSeen(coordinator, mac)
-        if (coordinator.data.clients.get(mac) or {}).get("signal") is not None:
+        # auch für WLAN-Geräte, die gerade schlafen – sonst fehlt der Sensor nach einem Neustart
+        if (coordinator.data.clients.get(mac) or {}).get("signal") is not None or \
+                coordinator.data.users[mac].get("is_wired") is False:
             yield ClientSignal(coordinator, mac)

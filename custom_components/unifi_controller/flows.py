@@ -198,6 +198,7 @@ class AppUsage:
         self._names: dict[str, str] = {}
         # "YYYY-MM-DD" -> net -> {"apps": {app: bytes}, "unbekannt": {domain: bytes}}
         self._days: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
+        self._backfilled = False
         self.error: str | None = None
 
     # ---- Speichern / Laden -------------------------------------------------------------
@@ -279,10 +280,23 @@ class AppUsage:
             return set(self._configured)
         return set(default_kid_networks(self.coordinator))
 
+    async def async_start(self) -> None:
+        """Gespeicherten Stand laden und die seither fehlenden Flows im Hintergrund nachholen."""
+        if not self._loaded:
+            await self._async_load()
+        c = self.coordinator
+
+        async def _run() -> None:
+            await self.async_poll()
+            c.async_update_listeners()
+
+        c.config_entry.async_create_background_task(
+            c.hass, _run(), "unifi_controller_apps", eager_start=False)
+
     async def async_poll(self) -> None:
         if not self.network_ids or time.monotonic() - self._last_poll < APP_POLL_S:
             return
-        backfill = not self._loaded
+        backfill, self._backfilled = not self._backfilled, True
         if not self._loaded:
             await self._async_load()
         self._last_poll = time.monotonic()

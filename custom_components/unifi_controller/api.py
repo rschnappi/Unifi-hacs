@@ -90,6 +90,7 @@ class UniFiClient:
         self._v2 = f"{base}/v2/api/site/{site}/"
         self._integration = f"{base}/integration/v1/"
         self._site_id: str | None = None
+        self._site_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------ core
     def resolve(self, path: str) -> tuple[str, bool]:
@@ -105,8 +106,10 @@ class UniFiClient:
 
     async def site_id(self) -> str:
         """UUID der Site für die offizielle API (Site „default“ → internalReference)."""
-        if self._site_id:
-            return self._site_id
+        async with self._site_lock:       # beim Start fragen viele Abrufe gleichzeitig
+            return self._site_id or await self._find_site()
+
+    async def _find_site(self) -> str:
         res = await self.request("GET", "integration/sites?limit=200")
         sites = (res or {}).get("data", []) if isinstance(res, dict) else []
         for s in sites:

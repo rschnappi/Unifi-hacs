@@ -530,3 +530,58 @@ async def test_group_warning(hass, controller, make_entry, setup):
         flow["flow_id"], {**GROUP, "warn_hours": 0})
     await hass.async_block_till_done(wait_background_tasks=True)
     assert eid(hass, entry, "binary_sensor", f"group_overdue_{sid}") is None
+
+
+async def test_cleanup_button(hass, controller, make_entry, setup):
+    """Nur Verwaistes wird entfernt; Neuangelegtes kommt danach zurück."""
+    import time
+
+    uid = "6704e45d-3a46-487a-9eca-7122c7d8a1d%s"
+    pf = [{"_id": uid % i, "name": f"PF{i}", "enabled": True} for i in (1, 2)]
+    rules = [{"_id": "r1", "description": "R1", "enabled": True},
+             {"_id": "r2", "description": "R2", "enabled": True}]
+    controller.data.update({"rest/portforward": pf, "v2/trafficrules": rules})
+    controller.data["rest/user"][2]["last_seen"] = time.time() - 90 * 86400
+    controller.data["rest/user"][2]["is_wired"] = False
+    entry = make_entry(client_details=True)
+    ent = er.async_get(hass)
+    old = ent.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_client_net_aa:bb:cc:00:00:09",
+                                  config_entry=entry, original_name="Altgerät")
+    await setup(entry)
+    # benannte Geräte behalten Netzwahl und Signal, auch wenn sie lange schlafen
+    assert eid(hass, entry, "select", f"client_net_{PLUG}")
+    assert eid(hass, entry, "sensor", f"client_signal_{PLUG}")
+    button = eid(hass, entry, "button", "cleanup_run")
+
+    async def refresh():
+        entry.runtime_data._force_config = True
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    async def press():
+        await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+        await hass.async_block_till_done()
+
+    first = [eid(hass, entry, "switch", f"portforwards_{uid % i}") for i in (1, 2)]
+    rule = eid(hass, entry, "switch", "trafficrules_name_r1")
+    assert all(first) and rule
+    await refresh()
+    assert hass.states.get(button).attributes["anzahl"] == 1
+    total = len(er.async_entries_for_config_entry(ent, entry.entry_id))
+    controller.data["rest/portforward"], controller.data["v2/trafficrules"] = pf[1:], rules[1:]
+    await refresh()
+    assert hass.states.get(button).attributes["anzahl"] == 3
+    await press()
+    assert ent.async_get(old.entity_id) is None and ent.async_get(first[0]) is None
+    assert ent.async_get(rule) is None and ent.async_get(first[1])
+    assert len(er.async_entries_for_config_entry(ent, entry.entry_id)) == total - 3
+    assert hass.states.get(button).attributes["anzahl"] == 0
+    status = hass.states.get(eid(hass, entry, "sensor", "form_status")).state
+    assert status.startswith("3 verwaiste Entitäten entfernt")
+    # leere Liste = vielleicht Störung: nichts anfassen
+    controller.data["rest/portforward"] = []
+    await refresh()
+    assert hass.states.get(button).attributes["anzahl"] == 0
+    controller.data["v2/trafficrules"] = rules
+    await refresh()
+    assert hass.states.get(rule).state == "on"

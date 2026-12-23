@@ -8,6 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import UniFiApiError
+from .cleanup import entity_label, orphaned_entities, remove_orphans
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .integration import async_device_action
 from .kid_entities import kid_entities
@@ -28,6 +29,7 @@ async def async_setup_entry(
     def factory():
         yield SpeedtestButton(coordinator)
         yield BackupButton(coordinator)
+        yield CleanupButton(coordinator)
         for net_id, net in coordinator.data.config.get("networks", {}).items():
             if is_wireguard(net):
                 yield RotateWireguardButton(coordinator, net_id)
@@ -161,6 +163,30 @@ class BackupButton(ControllerEntity, ButtonEntity):
             await async_create_backup(self.coordinator)
         except UniFiApiError as err:
             raise HomeAssistantError(str(err)) from err
+
+
+class CleanupButton(ControllerEntity, ButtonEntity):
+    """Entfernt Entitäten, deren Netz, Regel oder Client es in UniFi nicht mehr gibt."""
+
+    _attr_icon = "mdi:broom"
+    _unrecorded_attributes = frozenset({"verwaist"})
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: UniFiCoordinator) -> None:
+        super().__init__(coordinator, "cleanup_run", "Verwaiste Entitäten aufräumen")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        found = orphaned_entities(self.coordinator)
+        return {"anzahl": len(found),
+                "verwaist": sorted(entity_label(self.coordinator, e) for e in found)}
+
+    async def async_press(self) -> None:
+        names = remove_orphans(self.coordinator)
+        text = f"{len(names)} verwaiste Entitäten entfernt: {', '.join(names)}" if names \
+            else "Nichts aufzuräumen"
+        self.coordinator.forms_status.report("Aufräumen", text)
+        self.async_write_ha_state()
 
 
 async def async_run_speedtest(coordinator: UniFiCoordinator) -> None:
