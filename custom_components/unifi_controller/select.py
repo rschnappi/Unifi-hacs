@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from .api import UniFiApiError
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .form_entities import form_entities
-from .entity import ControllerEntity, async_add_dynamic
+from .entity import ClientEntity, async_add_dynamic
 
 AUTO = "Automatisch (keine Zuordnung)"
 RECENT_DAYS = 30
@@ -25,10 +25,6 @@ def selectable_networks(coordinator: UniFiCoordinator) -> dict[str, str]:
     out = {nid: n.get("name") or nid for nid, n in nets.items()
            if n.get("purpose") in ("corporate", "guest") and n.get("enabled", True)}
     return dict(sorted(out.items(), key=lambda kv: kv[1].lower()))
-
-
-def device_name(user: dict) -> str:
-    return user.get("name") or user.get("hostname") or user.get("mac", "?")
 
 
 async def async_setup_entry(
@@ -49,15 +45,13 @@ async def async_setup_entry(
     async_add_entities(form_entities(coordinator, "select"))
 
 
-class ClientNetworkSelect(ControllerEntity, SelectEntity):
+class ClientNetworkSelect(ClientEntity, SelectEntity):
     """Netz eines Geräts – Auswahl setzt den Netz-Override und verbindet das Gerät neu."""
 
     _attr_icon = "mdi:lan"
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
-        user = coordinator.data.users[mac]
-        super().__init__(coordinator, f"client_net_{mac}", f"Gerät {device_name(user)} Netz")
-        self._mac = mac
+        super().__init__(coordinator, mac, f"client_net_{mac}", "Netz-Zuordnung")
 
     @property
     def _user(self) -> dict | None:

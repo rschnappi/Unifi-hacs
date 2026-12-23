@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -49,6 +49,32 @@ def network_device_info(entry: UniFiConfigEntry, device: dict) -> DeviceInfo:
     )
 
 
+def client_name(user: dict, mac: str) -> str:
+    return user.get("name") or user.get("hostname") or mac
+
+
+def client_device_info(entry: UniFiConfigEntry, mac: str, user: dict) -> DeviceInfo:
+    """Eigenes Gerät je Client, per MAC verknüpft: HA zeigt es bei gleicher MAC als
+    „Verknüpftes Gerät“ (z. B. am Shelly oder am Handy aus der Companion-App)."""
+    mac = mac.lower()
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{entry.entry_id}_client_{mac}")},
+        connections={(CONNECTION_NETWORK_MAC, mac)},
+        name=f"{prefix(entry)} {client_name(user, mac)}".strip(),
+        manufacturer=user.get("oui") or None,
+        model="UniFi-Client",
+    )
+
+
+def client_device_mac(entry: UniFiConfigEntry, identifiers) -> str | None:
+    """MAC eines Client-Geräts dieser Integration (sonst None)."""
+    pre = f"{entry.entry_id}_client_"
+    for dom, ident in identifiers:
+        if dom == DOMAIN and ident.startswith(pre):
+            return ident[len(pre):]
+    return None
+
+
 class UniFiEntity(CoordinatorEntity[UniFiCoordinator]):
     """Gemeinsame Basis."""
 
@@ -66,6 +92,18 @@ class ControllerEntity(UniFiEntity):
         super().__init__(coordinator, unique_suffix)
         self._attr_name = name
         self._attr_device_info = controller_device_info(coordinator.config_entry, coordinator)
+
+
+class ClientEntity(UniFiEntity):
+    """Entität am Gerät eines Clients (verknüpft per MAC)."""
+
+    def __init__(self, coordinator: UniFiCoordinator, mac: str, unique_suffix: str,
+                 name: str) -> None:
+        super().__init__(coordinator, unique_suffix)
+        self._mac = mac
+        self._attr_name = name
+        self._attr_device_info = client_device_info(
+            coordinator.config_entry, mac, coordinator.data.users.get(mac, {}))
 
 
 class DeviceEntity(UniFiEntity):
