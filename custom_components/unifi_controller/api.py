@@ -169,8 +169,14 @@ class UniFiClient:
             await asyncio.sleep(RETRY_DELAY)
             return await self._request_once(method, path, payload)
 
-    async def _request_once(self, method: str, path: str, payload: Any = None) -> Any:
-        url, legacy = self.resolve(path)
+    async def console_certificates(self) -> Any:
+        """Zertifikatsliste von UniFi OS (nicht Network). Fester Pfad, nur lesend."""
+        return await self._request_once(
+            "GET", "userCertificates", url=f"https://{self.host}/api/userCertificates")
+
+    async def _request_once(self, method: str, path: str, payload: Any = None,
+                            url: str | None = None) -> Any:
+        url, legacy = (url, False) if url else self.resolve(path)
         headers = {"X-API-KEY": self._api_key, "Accept": "application/json"}
         try:
             async with asyncio.timeout(TIMEOUT):

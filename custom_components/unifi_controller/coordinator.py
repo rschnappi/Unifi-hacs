@@ -172,6 +172,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         self.offline: Any = None  # OfflineWatch, wird in __init__.py gesetzt
         self.traffic: Any = None  # ClientTraffic (Option), wird in __init__.py gesetzt
         self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
+        self.certificate: Any = None  # CertificateWatch, wird in __init__.py gesetzt
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415
 
@@ -280,6 +281,8 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
             _LOGGER.exception("Zusatzauswertung fehlgeschlagen")
         if self.traffic is not None:
             self.traffic.async_start(data)
+        if self.certificate is not None:
+            self.certificate.async_start()
         if first:
             _LOGGER.debug("Erster Abruf: %.1f s", time.monotonic() - started)
         return data
