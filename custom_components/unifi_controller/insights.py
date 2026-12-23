@@ -152,8 +152,9 @@ class Insights:
             lines.append(line)
         data: dict[str, Any] = {"tag": "unifi_usage", "group": "unifi"}
         entry, hass = self.coordinator.config_entry, self.coordinator.hass
-        if device := dr.async_get(hass).async_get_device(
-                identifiers={(DOMAIN, f"{entry.entry_id}_client_{found[0][0]}")}):
+        wanted = (DOMAIN, f"{entry.entry_id}_client_{found[0][0]}")
+        devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        if device := next((d for d in devices if wanted in d.identifiers), None):
             url = f"/config/devices/device/{device.id}"
             data |= {"clickAction": url, "url": url}
         title = f"📈 Ungewöhnlich viel Datenverkehr: {self._name(found[0][0])}" \
@@ -222,7 +223,7 @@ class Insights:
         now = dt_util.utcnow().timestamp()
         gone = [(o[1] or now) - max(o[0], since) for o in self._outages if (o[1] or now) >= since]
         gone = [g for g in gone if g >= OUTAGE_MIN_S]
-        lines.append(f"🌐 Internet: {len(gone)} Ausfälle, zusammen {sum(gone) / 60:.0f} min"
+        lines.append(f"🌐 Internet: {len(gone)} {'Ausfall' if len(gone) == 1 else 'Ausfälle'}, zusammen {sum(gone) / 60:.0f} min"
                      if gone else "🌐 Internet: kein Ausfall aufgezeichnet")
         if c.offline and (late := sorted({c.offline._name(m)  # noqa: SLF001
                                           for g in c.offline.overdue.values() for m in g})):

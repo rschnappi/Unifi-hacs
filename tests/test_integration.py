@@ -701,7 +701,7 @@ async def test_insights(hass, controller, make_entry, setup, freezer):
         await hass.async_block_till_done(wait_background_tasks=True)
         assert len([s for s in sent if "Steckdose X hat" not in s.data["message"]]) == count - 1
     text = sent[-1].data["message"]
-    assert "Neue Geräte: Handy A" in text and "1 Ausfälle, zusammen 5 min" in text
+    assert "Neue Geräte: Handy A" in text and "1 Ausfall, zusammen 5 min" in text
     assert "zur Vorwoche" in text or "übertragen" in text
     assert sent[-1].data["data"]["clickAction"] == "/haus/netz"
 
