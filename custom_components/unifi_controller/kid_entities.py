@@ -68,6 +68,7 @@ class KidInternetSwitch(KidEntity, SwitchEntity):
     """EIN = Kind ist online (Sperr-Policies aus)."""
 
     _attr_icon = "mdi:web"
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
 
     def __init__(self, coordinator: UniFiCoordinator, kid: Kid) -> None:
         super().__init__(coordinator, kid, "internet", "Internet")
