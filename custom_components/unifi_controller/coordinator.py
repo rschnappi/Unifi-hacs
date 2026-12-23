@@ -168,6 +168,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         from .tunnel import TunnelWatch  # noqa: PLC0415
 
         self.tunnels = TunnelWatch(self)
+        self.traffic: Any = None  # ClientTraffic (Option), wird in __init__.py gesetzt
         self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415
@@ -258,6 +259,8 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
             await self.tunnels.async_poll(data.config.get("networks", {}))
         except Exception:  # noqa: BLE001 – Zusatzfunktionen dürfen den Abruf nie stoppen
             _LOGGER.exception("Zusatzauswertung fehlgeschlagen")
+        if self.traffic is not None:
+            self.traffic.async_start(data)
         return data
 
     async def _fetch_vpn(self, config: dict[str, dict[str, dict]],

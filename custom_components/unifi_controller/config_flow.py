@@ -43,6 +43,7 @@ from .const import (
     CONF_BAN_GROUP,
     CONF_CLIENT_DETAILS,
     CONF_CLIENT_SWITCHES,
+    CONF_CLIENT_TRAFFIC,
     CONF_FW_MANUAL,
     CONF_FW_MAX_AP,
     CONF_FW_MAX_SWITCH,
@@ -1077,6 +1078,7 @@ class UniFiControllerOptionsFlow(OptionsFlow):
             ): cv.multi_select({g.key: GROUP_LABELS.get(g.key, g.key) for g in SWITCH_GROUPS}),
             vol.Required(CONF_CLIENT_SWITCHES, default=o.get(CONF_CLIENT_SWITCHES, False)): bool,
             vol.Required(CONF_CLIENT_DETAILS, default=o.get(CONF_CLIENT_DETAILS, False)): bool,
+            vol.Required(CONF_CLIENT_TRAFFIC, default=o.get(CONF_CLIENT_TRAFFIC, False)): bool,
             vol.Required(CONF_NEW_CLIENT_NOTIFY,
                          default=o.get(CONF_NEW_CLIENT_NOTIFY, True)): bool,
             vol.Optional(CONF_KID_NETWORKS, default=kid_default): SelectSelector(

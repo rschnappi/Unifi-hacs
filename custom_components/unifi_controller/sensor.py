@@ -29,6 +29,7 @@ from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
 from .form_entities import form_entities
 from .groups import async_add_grouped
 from .quality import client_sensors, device_quality_sensors
+from .traffic import traffic_sensors
 from .region import country_names, state as region_state, zone_id
 from .resources import LAN_PURPOSES, VPN_PURPOSES, object_name, scalar_attrs
 from .wireguard import users_of, wg_servers
@@ -246,6 +247,7 @@ async def async_setup_entry(
                     yield DeviceSensor(coordinator, mac, desc)
         yield from device_quality_sensors(coordinator)
         yield from client_sensors(coordinator)
+        yield from traffic_sensors(coordinator)
 
     async_add_dynamic(coordinator, async_add_entities, factory)
     async_add_grouped(coordinator, async_add_entities, form_entities(coordinator, "sensor"))

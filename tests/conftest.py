@@ -64,7 +64,8 @@ class FakeController:
         }
 
     async def request(self, _client, method, path, payload=None):
-        return self.data.get(path, [])
+        found = self.data.get(path.split("?")[0], [])
+        return found(path, payload) if callable(found) else found
 
 
 @pytest.fixture
