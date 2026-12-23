@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import Entity
@@ -57,9 +58,12 @@ def client_device_info(entry: UniFiConfigEntry, mac: str, user: dict) -> DeviceI
     """Eigenes Gerät je Client, per MAC verknüpft: HA zeigt es bei gleicher MAC als
     „Verknüpftes Gerät“ (z. B. am Shelly oder am Handy aus der Companion-App)."""
     mac = mac.lower()
+    # Vor HA 2026.8 legt HA Geräte mit gleicher MAC zusammen – dort würde das fremde Gerät
+    # (Shelly, Handy …) umbenannt, deshalb ohne Verknüpfung.
+    linked = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 8)
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_client_{mac}")},
-        connections={(CONNECTION_NETWORK_MAC, mac)},
+        connections={(CONNECTION_NETWORK_MAC, mac)} if linked else set(),
         name=f"{prefix(entry)} {client_name(user, mac)}".strip(),
         manufacturer=user.get("oui") or None,
         model="UniFi-Client",

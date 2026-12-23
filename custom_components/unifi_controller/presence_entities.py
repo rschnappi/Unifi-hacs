@@ -1,20 +1,23 @@
 """Entitäten einer Person (Gerät „Person <Name>“) + device_tracker je Gerät."""
 from __future__ import annotations
 
+import inspect
 import time
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
+from .entity import client_device_info
 from .presence import Person
 
 
@@ -106,7 +109,7 @@ class PersonRoom(PersonDeviceEntity, SensorEntity):
 class PersonDeviceTracker(PersonEntity, ScannerEntity):
     """Router-Tracker eines Geräts – mit denselben entprellten Fristen wie die Person."""
 
-    # Hängt am Gerät des Handys → Anzeige „<Gerät> <Person>“, z. B. „Pixel-8a Sophie“
+    # Hängt am Client-Gerät → Anzeige z. B. „Netz Handy Sophie Anwesenheit“
     _attr_has_entity_name = True
     _attr_entity_category = None
 
@@ -115,7 +118,7 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
         self._mac = mac
         self._uid = f"{coordinator.config_entry.entry_id}_person_{person.subentry_id}_{mac}"
         self._attr_mac_address = mac
-        self._attr_name = person.name
+        self._attr_name = "Anwesenheit"
         self._attr_icon = "mdi:cellphone-wireless"
         self._sync()
 
@@ -129,22 +132,11 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
 
     @property
     def device_info(self) -> DeviceInfo:  # type: ignore[override]
-        """Getracktes Gerät per MAC (Pflicht ab HA 2027.11). Hängt sich an ein vorhandenes
-        Gerät mit dieser MAC (z. B. Handy aus der Companion-App), sonst entsteht eines."""
-        conn = {(CONNECTION_NETWORK_MAC, self._mac)}
-        # vorhandenes Gerät nicht umbenennen – Name nur für ein neues
-        if self.hass:
-            reg = dr.async_get(self.hass)
-            # ab HA 2026.11 async_get_devices (Verbindungen nicht mehr eindeutig)
-            if hasattr(reg, "async_get_devices"):
-                found = bool(reg.async_get_devices(connections=conn))
-            else:
-                found = reg.async_get_device(connections=conn) is not None
-            if found:
-                return DeviceInfo(connections=conn)
-        ds = self.person.manager.devices.get(self._mac)
-        name = (ds.name if ds and ds.name else None) or (ds.hostname if ds else None) or self._mac
-        return DeviceInfo(connections=conn, name=name)
+        """Gerät des Clients (Pflicht ab HA 2027.11) – dasselbe wie Netz-Zuordnung und Sperre."""
+        ds = self._ds
+        user = self.coordinator.data.users.get(self._mac) or {
+            "name": ds.name if ds else None, "hostname": ds.hostname if ds else None}
+        return client_device_info(self.coordinator.config_entry, self._mac, user)
 
     @property
     def _ds(self):
@@ -190,6 +182,43 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
         }
 
 
+def tracker_entities(coordinator: UniFiCoordinator) -> list[PersonDeviceTracker]:
+    """Tracker je Gerät – ohne Subentry: sie teilen sich das Gerät mit Netz-Zuordnung und
+    Client-Sperre, und ein Gerät darf nur zu einem Subentry gehören."""
+    manager = getattr(coordinator, "presence", None)
+    return [PersonDeviceTracker(coordinator, person, mac)
+            for person in (manager.persons.values() if manager else ())
+            for mac in person.macs]
+
+
+def async_prepare_trackers(hass: HomeAssistant, coordinator: UniFiCoordinator) -> None:
+    """Tracker (und ihre Geräte) aus Versionen bis 0.39 aus dem Subentry lösen, bevor die
+    Plattformen starten – sonst entfernt HA sie beim Verschieben des Geräts. Tracker gelöschter
+    Personen/Geräte werden entfernt (früher erledigte das der Subentry)."""
+    entry = coordinator.config_entry
+    valid = {t.unique_id for t in tracker_entities(coordinator)}
+    ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
+    can_move = "new_config_subentry_id" in inspect.signature(
+        dev_reg.async_update_device).parameters
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if ent.domain != "device_tracker" or \
+                not ent.unique_id.startswith(f"{entry.entry_id}_person_"):
+            continue
+        if ent.unique_id not in valid:
+            ent_reg.async_remove(ent.entity_id)
+            continue
+        if ent.config_subentry_id is None:
+            continue
+        ent_reg.async_update_entity(ent.entity_id, config_subentry_id=None)
+    if not can_move:
+        return
+    # Geräte mit MAC in einem Subentry stammen nur von den Trackern
+    for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        if getattr(device, "config_subentry_id", None) is not None and \
+                getattr(device, "connections", None):
+            dev_reg.async_update_device(device.id, new_config_subentry_id=None)
+
+
 def presence_entities(coordinator: UniFiCoordinator, platform: str) -> dict[str, list]:
     """Entitäten je Person (Subentry-ID → Liste) für eine Plattform."""
     out: dict[str, list] = {}
@@ -199,8 +228,6 @@ def presence_entities(coordinator: UniFiCoordinator, platform: str) -> dict[str,
             ents = [PersonPresence(coordinator, person)]
         elif platform == "sensor":
             ents = [PersonRoom(coordinator, person)]
-        elif platform == "device_tracker":
-            ents = [PersonDeviceTracker(coordinator, person, mac) for mac in person.macs]
         else:
             ents = []
         out[sid] = ents
