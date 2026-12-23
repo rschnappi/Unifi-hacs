@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .api import UniFiApiError
 from .const import DOMAIN
 from .flows import FLOWS_PATH
+from .offline import async_sessions
 from .quality import _ClientLive, named_macs
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ SETTLE_S = 1200            # so lange nach Tagesende gilt ein Tag als vollständ
 KEEP_DAYS, KEEP_MONTHS = 31, 13
 BACKFILL_PER_RUN = 3       # nachgeladene Tage/Monate je Zyklus
 DETAILS_PER_RUN = 6        # Clients je Zyklus
-FLOW_DAYS, SESSION_DAYS = 7, 30
+FLOW_DAYS = 7
 SHOWN = 10
 
 Usage = dict[str, list[int]]          # MAC → [empfangen, gesendet] in Byte
@@ -221,9 +222,7 @@ class ClientTraffic:
                 "timestampFrom": int((now - FLOW_DAYS * 86400) * 1000),
                 "timestampTo": int(now * 1000), "pageNumber": 0, "pageSize": 50,
                 "source_mac": [mac]}),
-            request("POST", "stat/session", {
-                "type": "all", "start": int(now - SESSION_DAYS * 86400), "end": int(now),
-                "mac": mac, "_limit": 3 * SHOWN, "_sort": "-assoc_time"}),
+            async_sessions(self.coordinator, mac, now),
             return_exceptions=True)
         # Einzelne Funktion nicht verfügbar → die andere trotzdem zeigen
         for res in (flows, sessions):
@@ -235,8 +234,9 @@ class ClientTraffic:
             self.flows[mac] = summarize_flows(
                 f for f in rows if str((f.get("source") or {}).get("mac") or "").lower() == mac)
         if not isinstance(sessions, BaseException):
+            self.coordinator.offline.add_sessions(mac, sessions, now)
             self.sessions[mac] = summarize_sessions(
-                (s for s in sessions or [] if str(s.get("mac") or "").lower() == mac),
+                sessions,
                 data.devices, wired=bool((data.users.get(mac) or {}).get("is_wired")))
 
     # ---- Auswertung ----------------------------------------------------------------------

@@ -110,6 +110,7 @@ from .groups import (
     CONF_GROUP_KEYWORDS,
     CONF_GROUP_NAME,
     CONF_GROUP_REST,
+    CONF_GROUP_WARN,
     SUBENTRY_GROUP,
 )
 from .kids import (
@@ -581,6 +582,9 @@ class GroupSubentryFlow(ConfigSubentryFlow):
                 client_selector(self._coordinator(), d.get(CONF_GROUP_DEVICES, [])),
             vol.Optional(CONF_GROUP_REST, default=d.get(CONF_GROUP_REST, False)): bool,
             vol.Optional(CONF_GROUP_HARDWARE, default=d.get(CONF_GROUP_HARDWARE, False)): bool,
+            vol.Optional(CONF_GROUP_WARN, default=d.get(CONF_GROUP_WARN, 0)): NumberSelector(
+                NumberSelectorConfig(min=0, max=720, step=0.25, unit_of_measurement="h",
+                                     mode=NumberSelectorMode.BOX)),
         })
 
     @staticmethod
@@ -590,7 +594,8 @@ class GroupSubentryFlow(ConfigSubentryFlow):
                 CONF_GROUP_KEYWORDS: list(dict.fromkeys(k for k in words if k)),
                 CONF_GROUP_DEVICES: [m.lower() for m in user_input.get(CONF_GROUP_DEVICES) or []],
                 CONF_GROUP_REST: bool(user_input.get(CONF_GROUP_REST)),
-                CONF_GROUP_HARDWARE: bool(user_input.get(CONF_GROUP_HARDWARE))}
+                CONF_GROUP_HARDWARE: bool(user_input.get(CONF_GROUP_HARDWARE)),
+                CONF_GROUP_WARN: float(user_input.get(CONF_GROUP_WARN) or 0)}
 
     def _check(self, data: dict[str, Any], except_id: str | None) -> dict[str, str]:
         others = self._groups(except_id)

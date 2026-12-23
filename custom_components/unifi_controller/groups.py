@@ -31,6 +31,7 @@ CONF_GROUP_DEVICES = "devices"
 CONF_GROUP_KEYWORDS = "keywords"
 CONF_GROUP_REST = "rest"
 CONF_GROUP_HARDWARE = "hardware"
+CONF_GROUP_WARN = "warn_hours"      # 0 = keine Warnung
 
 HARDWARE = "hardware"      # Schlüssel in client_groups für alle UniFi-Geräte
 

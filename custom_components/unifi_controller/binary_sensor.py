@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
+from .offline import overdue_attrs
 from .presence_entities import presence_entities
 from .quality import ClientOnline, detail_macs
 
@@ -42,6 +43,8 @@ async def async_setup_entry(
                 yield TunnelReplies(coordinator, nid)
         for mac in detail_macs(coordinator):
             yield ClientOnline(coordinator, mac)
+        for sid, title, *_ in coordinator.offline.groups():
+            yield GroupOverdue(coordinator, sid, title)
 
     async_add_dynamic(coordinator, async_add_entities, factory)
     for sid, ents in presence_entities(coordinator, "binary_sensor").items():
@@ -204,3 +207,23 @@ class TunnelReplies(ControllerEntity, BinarySensorEntity):
             if st.last_reply else None,
             "unbeantwortet": st.unanswered, "ziele": list(st.targets),
         }
+
+
+class GroupOverdue(ControllerEntity, BinarySensorEntity):
+    """AN = mindestens ein Gerät der Gruppe war länger als die eingestellte Frist nicht da."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_icon = "mdi:lan-disconnect"
+
+    def __init__(self, coordinator: UniFiCoordinator, sid: str, title: str) -> None:
+        super().__init__(coordinator, f"group_overdue_{sid}", f"Gruppe {title} überfällig")
+        self._sid = sid
+
+    @property
+    def is_on(self) -> bool | None:
+        overdue = self.coordinator.offline.overdue
+        return bool(overdue[self._sid]) if self._sid in overdue else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return overdue_attrs(self.coordinator, self._sid)
