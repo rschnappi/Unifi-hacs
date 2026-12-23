@@ -26,7 +26,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.helpers.event import (
     async_call_later,
@@ -38,6 +38,8 @@ from homeassistant.util import dt as dt_util
 
 from .api import UniFiApiError
 from .const import DOMAIN
+from .kid_limits import AppLimits
+from .kid_request import ACTION_PREFIX, BonusRequest
 from .policyorder import async_place
 from .region import legacy_zone_id, zone_id, zone_of_network
 from .resources import is_system
@@ -193,6 +195,8 @@ class Kid:
                                list(subentry.data.get(CONF_FREE_FILTER_CALENDARS) or []))
         self._state.setdefault(CONF_FREE_FILTER, subentry.data.get(CONF_FREE_FILTER) or "")
         self.plan: dict[str, Any] = {}
+        self.limits = AppLimits(self)
+        self.request = BonusRequest(self)
 
     # ------------------------------------------------------------ Zustand
     @property
@@ -342,6 +346,18 @@ class Kid:
                              online=True, ip=c.get("ip"))
         return sorted(out.values(), key=lambda d: (not d["online"], d["name"].lower()))
 
+    async def async_send(self, title: str, message: str, data: dict[str, Any]) -> None:
+        from .notifications import async_send  # noqa: PLC0415
+
+        await async_send(self.hass, self.coordinator.config_entry.options, "kids",
+                         title, message, data)
+
+    @property
+    def lock_today(self) -> datetime | None:
+        """Heutige Sperrzeit laut Zeitplan, falls sie noch bevorsteht."""
+        at = self.plan.get("at") if self.schedule else None
+        return at if at and at.date() == dt_util.now().date() and at > dt_util.now() else None
+
     def _notify(self) -> None:
         for cb in list(self.listeners):
             cb()
@@ -438,6 +454,7 @@ class Kid:
         if self._ban_unsub:
             self._ban_unsub()
             self._ban_unsub = None
+        self.request.async_cancel()
 
     async def _on_unlock(self, _now: datetime) -> None:
         if not self.schedule:
@@ -449,6 +466,8 @@ class Kid:
         await self.async_refresh_plan()
 
     async def _on_new_day(self, _now: datetime) -> None:
+        if self.limits.due():
+            await self.limits.async_check()
         await self.async_refresh_plan()
 
     async def _on_lock_school(self, now: datetime) -> None:
@@ -570,13 +589,18 @@ class Kid:
         if self._state.get("ban_until"):
             await self._async_end_ban("Sperre aufgehoben")
 
-    async def async_bonus(self, minutes: int) -> datetime:
-        """Bonuszeit: gesperrt → sofort frei bis jetzt+x; frei → abendliche Sperre verschiebt sich."""
+    async def async_bonus(self, minutes: int, after_lock: bool = False) -> datetime:
+        """Bonuszeit: gesperrt → sofort frei bis jetzt+x; frei → abendliche Sperre verschiebt sich.
+
+        ``after_lock``: ab der heutigen Sperrzeit rechnen, wenn sie noch bevorsteht.
+        """
         if (ban := self.ban_until) is not None:
             raise UniFiApiError(f"{self.name} ist gesperrt bis "
                                 f"{dt_util.as_local(ban):%d.%m.%Y %H:%M} – kein Bonus möglich")
         now = dt_util.utcnow()
         start = max(now, self.bonus_until or now)
+        if after_lock and self.online and (lock := self.lock_today) is not None:
+            start = max(start, dt_util.as_utc(lock))
         until = start + timedelta(minutes=minutes)
         self._state["bonus_until"] = until.isoformat()
         self._save()
@@ -607,6 +631,25 @@ class KidManager:
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.kids")
         self._data: dict[str, Any] = {}
         self.kids: dict[str, Kid] = {}
+        self._unsubs: list[Callable[[], None]] = []
+
+    def limited_networks(self) -> set[str]:
+        return {k.network_id for k in self.kids.values() if k.limits.limits}
+
+    @callback
+    def _on_data(self) -> None:
+        for kid in self.kids.values():
+            if kid.limits.due():
+                self.hass.async_create_task(kid.limits.async_check())
+
+    async def _on_action(self, event: Event) -> None:
+        action = str(event.data.get("action") or "")
+        if not action.startswith(ACTION_PREFIX):
+            return
+        token, _, minutes = action.removeprefix(ACTION_PREFIX).partition("_")
+        for kid in self.kids.values():
+            if await kid.request.async_answer(token, int(minutes) if minutes.isdigit() else 0):
+                return
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: self._data, 2)
@@ -638,9 +681,15 @@ class KidManager:
             kid.async_start()
             self.kids[sid] = kid
         self._save()
+        self._unsubs = [
+            self.coordinator.async_add_listener(self._on_data),
+            self.hass.bus.async_listen("mobile_app_notification_action", self._on_action)]
 
     @callback
     def async_unload(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
         for kid in self.kids.values():
             kid.async_stop()
 

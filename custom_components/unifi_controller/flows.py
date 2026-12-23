@@ -156,6 +156,32 @@ def default_kid_networks(coordinator: UniFiCoordinator) -> list[str]:
 HISTORY_DAYS = 31          # so viele vergangene Tage bleiben gespeichert
 BACKFILL_PAGES = 40        # erster Abruf nach Neustart ohne gespeicherten Tag: ab Mitternacht
 NO_DOMAIN = "(ohne Domain)"
+# Nutzungszeit: Verbindungen mit echtem Datenfluss. Ruhende Hintergrundverbindungen zählen nicht.
+SPAN_MIN_BYTES = 200_000
+SPAN_MIN_RATE = 1_500      # Byte/s im Mittel
+SPAN_GAP_S = 120           # so kurze Pausen dazwischen zählen mit
+
+
+def merge_spans(spans: list[list[int]], gap: int = SPAN_GAP_S) -> list[list[int]]:
+    out: list[list[int]] = []
+    for start, end in sorted(spans):
+        if out and start <= out[-1][1] + gap:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+def active_span(flow: dict, day_start_ms: int) -> list[int] | None:
+    """[Beginn, Ende] in Sekunden, wenn die Verbindung nach Nutzung aussieht."""
+    start, end = flow.get("flow_start_time"), flow.get("flow_end_time")
+    size = int((flow.get("traffic_data") or {}).get("bytes_total") or 0)
+    if not start or not end or flow.get("action") == "blocked" or size < SPAN_MIN_BYTES:
+        return None
+    if size / max((end - start) / 1000, 1) < SPAN_MIN_RATE:
+        return None
+    start = max(start, day_start_ms)
+    return [start // 1000, end // 1000] if end > start else None
 
 
 def base_domain(domain: str | None) -> str:
@@ -198,6 +224,8 @@ class AppUsage:
         self._names: dict[str, str] = {}
         # "YYYY-MM-DD" -> net -> {"apps": {app: bytes}, "unbekannt": {domain: bytes}}
         self._days: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
+        # heute: net -> App -> [[Beginn, Ende], …] in Sekunden
+        self._spans: dict[str, dict[str, list[list[int]]]] = {}
         self._backfilled = False
         self.error: str | None = None
 
@@ -205,7 +233,7 @@ class AppUsage:
     def _data(self) -> dict[str, Any]:
         return {"date": self._date.isoformat(), "last_ts": self._last_ts,
                 "flows": {k: list(v) for k, v in self._flow_bytes.items()},
-                "days": self._days, "names": self._names}
+                "days": self._days, "names": self._names, "spans": self._spans}
 
     @staticmethod
     def _flows_from(raw: dict) -> dict[str, tuple[str, str, int, str, str]]:
@@ -225,6 +253,7 @@ class AppUsage:
         if data.get("date") == today.isoformat():
             self._flow_bytes = self._flows_from(data.get("flows"))
             self._last_ts = int(data.get("last_ts") or self._last_ts)
+            self._spans = data.get("spans") or {}
         else:
             if data.get("date") and data.get("flows"):   # gespeicherter Vortag → abschließen
                 self._date = dt_util.parse_date(data["date"]) or today
@@ -271,14 +300,16 @@ class AppUsage:
             self._close_day()
             self._date = today
             self._flow_bytes.clear()
+            self._spans.clear()
             self._prune()
             self._save()
 
     @property
     def network_ids(self) -> set[str]:
+        limited = self.coordinator.kids.limited_networks() if self.coordinator.kids else set()
         if self._configured is not None:
-            return set(self._configured)
-        return set(default_kid_networks(self.coordinator))
+            return {*self._configured, *limited}
+        return {*default_kid_networks(self.coordinator), *limited}
 
     async def async_start(self) -> None:
         """Gespeicherten Stand laden und die seither fehlenden Flows im Hintergrund nachholen."""
@@ -319,6 +350,9 @@ class AppUsage:
             if net not in self.network_ids or (f.get("time") or now) < day_start:
                 continue
             app = flow_app(f) or "Sonstiges"
+            if app != "Sonstiges" and (span := active_span(f, day_start)):
+                apps = self._spans.setdefault(net, {})
+                apps[app] = merge_spans([*apps.get(app, []), span])
             dom = base_domain(((f.get("destination") or {}).get("domains") or [None])[0])
             b = int((f.get("traffic_data") or {}).get("bytes_total") or 0)
             src = f.get("source") or {}
@@ -332,6 +366,18 @@ class AppUsage:
         self._save()
 
     # ---- Auswertung --------------------------------------------------------------------
+    def minutes(self, network_id: str, app: str | None = None) -> int:
+        """Nutzungszeit heute in Minuten: eine App oder alle erkannten zusammen."""
+        self._roll()
+        apps = self._spans.get(network_id) or {}
+        spans = apps.get(app, []) if app else [s for a in apps.values() for s in a]
+        return sum(e - s for s, e in merge_spans(spans)) // 60
+
+    def app_minutes(self, network_id: str) -> dict[str, int]:
+        self._roll()
+        found = {a: self.minutes(network_id, a) for a in self._spans.get(network_id) or {}}
+        return dict(sorted(((a, m) for a, m in found.items() if m), key=lambda i: -i[1]))
+
     def _collect(self, network_id: str, days: int, key: str) -> dict[str, int]:
         self._roll()
         acc: dict[str, int] = defaultdict(int)

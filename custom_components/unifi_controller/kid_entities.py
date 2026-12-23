@@ -5,10 +5,11 @@ from datetime import datetime, time
 from typing import Any
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.time import TimeEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -17,6 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .api import UniFiApiError
 from .const import DOMAIN
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
+from .flows import APP_DOMAINS, DEFAULT_BLOCK_APPS
 from .kids import BAN_CHOICES, CONF_LOCK_SCHOOL, CONF_LOCK_WEEKEND, CONF_UNLOCK, Kid
 
 
@@ -153,6 +155,77 @@ class KidBonusButton(KidEntity, ButtonEntity):
         await _guard(self.kid.async_bonus(self._minutes))
 
 
+class KidRequestButton(KidEntity, ButtonEntity):
+    """Für das Dashboard des Kindes: fragt nur, freigeben können die Eltern in der Meldung."""
+
+    _attr_icon = "mdi:hand-back-right"
+
+    def __init__(self, coordinator: UniFiCoordinator, kid: Kid) -> None:
+        super().__init__(coordinator, kid, "request_bonus", "Mehr Zeit anfragen")
+
+    async def async_press(self) -> None:
+        await _guard(self.kid.request.async_ask())
+
+
+# ------------------------------------------------------------------ App-Limits
+class KidAppLimit(KidEntity, NumberEntity):
+    """Minuten pro Tag, 0 = kein Limit."""
+
+    _attr_icon = "mdi:timer-lock"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_native_min_value = 0
+    _attr_native_max_value = 1440
+    _attr_native_step = 5
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(self, coordinator: UniFiCoordinator, kid: Kid, app: str) -> None:
+        super().__init__(coordinator, kid, f"limit_{app.lower()}", f"Limit {app}")
+        self._app = app
+        self._attr_entity_registry_enabled_default = app in DEFAULT_BLOCK_APPS
+
+    @property
+    def native_value(self) -> int:
+        return self.kid.limits.limits.get(self._app, 0)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await _guard(self.kid.limits.async_set(self._app, int(value)))
+
+
+class KidAppTimeSensor(KidEntity, SensorEntity):
+    _attr_icon = "mdi:timer-play"
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, coordinator: UniFiCoordinator, kid: Kid) -> None:
+        super().__init__(coordinator, kid, "app_time", "App-Zeit heute")
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.apps.minutes(self.kid.network_id)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"apps": self.coordinator.apps.app_minutes(self.kid.network_id),
+                "limits": dict(self.kid.limits.limits),
+                "limit_erreicht": self.kid.limits.blocked}
+
+
+class KidRequestSensor(KidEntity, SensorEntity):
+    _attr_icon = "mdi:hand-back-right"
+
+    def __init__(self, coordinator: UniFiCoordinator, kid: Kid) -> None:
+        super().__init__(coordinator, kid, "request", "Anfrage")
+
+    @property
+    def native_value(self) -> str:
+        return self.kid.request.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.kid.request.attributes
+
+
 class KidBanButton(KidEntity, ButtonEntity):
     """Längere Sperre (1 Woche … 1 Monat) bis zur Freigabezeit am letzten Tag."""
 
@@ -256,10 +329,13 @@ def kid_entities(coordinator: UniFiCoordinator, platform: str) -> dict[str, list
         elif platform == "button":
             ents = [KidBonusButton(coordinator, kid, 30), KidBonusButton(coordinator, kid, 60),
                     *(KidBanButton(coordinator, kid, c) for c in BAN_CHOICES),
-                    KidBanCancelButton(coordinator, kid)]
+                    KidBanCancelButton(coordinator, kid), KidRequestButton(coordinator, kid)]
+        elif platform == "number":
+            ents = [KidAppLimit(coordinator, kid, app) for app in APP_DOMAINS]
         elif platform == "sensor":
             ents = [KidDevicesSensor(coordinator, kid), KidBonusSensor(coordinator, kid),
-                    KidNextLockSensor(coordinator, kid), KidBanSensor(coordinator, kid)]
+                    KidNextLockSensor(coordinator, kid), KidBanSensor(coordinator, kid),
+                    KidAppTimeSensor(coordinator, kid), KidRequestSensor(coordinator, kid)]
         else:
             ents = []
         out[sid] = ents

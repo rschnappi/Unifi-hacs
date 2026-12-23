@@ -400,10 +400,23 @@ Die Integration legt die Policies **„Sperre <Name> Internet“** (→ External
 | `button.kind_<name>_bonus_30_min` / `_bonus_60_min` | gesperrt → sofort frei bis jetzt+x; frei → abendliche Sperre wird verschoben; mehrfach drücken verlängert |
 | `sensor.kind_<name>_gerate` | Geräte online; Attribut `geraete` (Name, MAC, IP, zugeordnet) |
 | `sensor.kind_<name>_bonus_bis` | Ende der Bonuszeit |
+| `button.kind_<name>_mehr_zeit_anfragen`, `sensor.kind_<name>_anfrage` | „Mehr Zeit“ fürs Dashboard des Kindes, siehe unten |
+| `number.kind_<name>_limit_<app>`, `sensor.kind_<name>_app_zeit_heute` | Tageslimit je App in Minuten (0 = keines) und Nutzungszeit heute (Attribut `apps`), siehe unten |
 | `button.kind_<name>_sperre_1_woche` / `_sperre_14_tage` / `_sperre_3_wochen` / `_sperre_1_monat` | längere Sperre: sofort offline bis zur Freigabezeit am letzten Tag (ab heute gerechnet, erneut drücken ersetzt die laufende Sperre) |
 | `button.kind_<name>_sperre_aufheben` | längere Sperre vorzeitig beenden – online nur, wenn der Zeitplan es gerade erlaubt |
 | `sensor.kind_<name>_gesperrt_bis` | Ende der längeren Sperre; Attribut `dauer` |
 | `sensor.kind_<name>_nachste_sperre` | nächste abendliche Sperre; Attribute `art`, `morgen_frei`, `grund` (z. B. „Nationalfeiertag“) |
+
+**Mehr Zeit anfragen:** Der Knopf schickt eine Meldung an die Empfänger der Kategorie „Kinder“ mit *+30 min*, *+60 min*
+und *Ablehnen*. Die Zeit zählt ab der heutigen Sperrzeit, bei schon gesperrtem Internet ab sofort. Eine Anfrage gilt
+30 Minuten, nach einer Ablehnung ist 15 Minuten Pause. Antworten geht nur aus der Meldung in der Home-Assistant-App.
+Ist das Kind gesperrt, erreicht es Home Assistant im Heimnetz unter Umständen nicht (Regel „Sperre <Name> IoT“).
+
+**Tageslimit je App:** Gezählt wird, wie lange Verbindungen zu den Domains der App offen waren und dabei Daten flossen,
+für alle Geräte im Netz des Kindes zusammen (gleichzeitige Nutzung zählt einmal). Ist das Limit erreicht, wird nur diese
+App gesperrt und am nächsten Tag wieder freigegeben. Höheres Limit oder Aufheben der App-Sperre gibt sie sofort frei.
+UniFi meldet eine Verbindung erst, wenn sie zu Ende ist: Bei langen Videos greift das Limit deshalb verspätet. Spiele,
+die ihre Server ohne Domain ansprechen, werden zu kurz gezählt.
 
 **Längere Sperre:** Während sie läuft, wirken Freigabe morgens, Bonus und „online“-Schalten
 (Schalter, `kid_internet`, Skripte) nicht – nur *Sperre aufheben* beendet sie vorzeitig.
