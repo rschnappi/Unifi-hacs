@@ -68,7 +68,7 @@ async def test_switches_not_exposed(hass, make_entry, setup):
         "switch", DOMAIN, f"{entry.entry_id}_block_{PHONE}", config_entry=entry).entity_id
     async_expose_entity(hass, "conversation", old, True)
     await setup(entry)
-    assert entry.minor_version == 2
+    assert entry.minor_version == 3
     switches = [e.entity_id for e in er.async_entries_for_config_entry(
         er.async_get(hass), entry.entry_id) if e.domain == "switch"]
     assert old in switches and eid(hass, entry, "switch", "block_" + PLUG) in switches
@@ -262,3 +262,62 @@ async def test_hardware_group(hass, make_entry, setup):
     await hass.async_block_till_done()
     assert subs(False) == {None}
     assert entities() == before
+
+
+async def test_areas_once(hass, controller, make_entry, setup):
+    """Raum vom verknüpften Gerät, sonst aus dem Namen; einmalig, nie für Handys."""
+    from homeassistant.helpers import area_registry as ar
+
+    areas = ar.async_get(hass)
+    kitchen, bath = areas.async_create("Küche"), areas.async_create("Bad")
+    lamp, badge = "aa:bb:cc:00:00:05", "00:bb:cc:00:00:06"
+    controller.data["rest/user"] += [
+        {"_id": "5", "mac": lamp, "name": "Lampe Bad", "last_seen": 9e9},
+        {"_id": "6", "mac": badge, "name": "Radio Bad", "last_seen": 9e9},
+        {"_id": "7", "mac": "00:bb:cc:00:00:07", "name": "Badewanne", "last_seen": 9e9}]
+    controller.data["rest/user"][0]["name"] = "Handy Bad"
+    other = MockConfigEntry(domain="shelly")
+    other.add_to_hass(hass)
+    dev, ent = dr.async_get(hass), er.async_get(hass)
+    plug = dev.async_get_or_create(config_entry_id=other.entry_id, connections={("mac", PLUG)})
+    dev.async_update_device(plug.id, area_id=kitchen.id)
+    entry = make_entry(minor_version=2)
+    # Gerät aus einer früheren Version ohne Raum
+    old = dev.async_get_or_create(config_entry_id=entry.entry_id, name="Netz Radio Bad",
+                                  identifiers={(DOMAIN, f"{entry.entry_id}_client_{badge}")})
+    await setup(entry)
+
+    def area(mac):
+        return dev.async_get(
+            ent.async_get(eid(hass, entry, "select", f"client_net_{mac}")).device_id).area_id
+
+    assert area(PLUG) == kitchen.id
+    assert area(badge) == bath.id
+    assert dev.async_get(old.id).area_id == bath.id
+    assert area(lamp) is None           # zufällige MAC
+    assert area(PHONE) is None          # Handy einer Person
+    assert area("00:bb:cc:00:00:07") is None
+    dev.async_update_device(old.id, area_id=None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert area(badge) is None          # eigene Änderung bleibt
+    assert {a.name for a in areas.async_list_areas()} == {"Küche", "Bad"}
+
+
+async def test_kid_own_devices(hass, make_entry, setup):
+    entry = make_entry(client_details=True)
+    await setup(entry)
+    await _add_group(hass, entry)
+    ent = er.async_get(hass)
+    before = {e.entity_id for e in er.async_entries_for_config_entry(ent, entry.entry_id)}
+    flow = await entry.start_subentry_reconfigure_flow(hass, "SUBK")
+    result = await hass.config_entries.subentries.async_configure(flow["flow_id"], {
+        "name": "K", "own_devices": [PLUG], "unlock": "06:00:00", "lock_school": "21:00:00",
+        "lock_weekend": "22:00:00", "schedule": True,
+        "presence": {"devices": [KID_PHONE], "exit_delay": 5, "away_delay": 10}})
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert ent.async_get(eid(hass, entry, "select", f"client_net_{PLUG}")).config_subentry_id \
+        == "SUBK"
+    assert entry.runtime_data.presence.persons["SUBK"].macs == [KID_PHONE]
+    assert {e.entity_id for e in er.async_entries_for_config_entry(ent, entry.entry_id)} == before

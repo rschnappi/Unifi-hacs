@@ -119,6 +119,7 @@ from .kids import (
     CONF_LOCK_WEEKEND,
     CONF_NAME as KID_NAME,
     CONF_NETWORK as KID_NETWORK,
+    CONF_OWN_DEVICES,
     CONF_SCHEDULE as KID_SCHEDULE,
     CONF_UNLOCK,
     DEFAULT_LOCK_SCHOOL,
@@ -212,7 +213,7 @@ def dt_now_iso() -> str:
 
 class UniFiControllerConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
-    MINOR_VERSION = 2   # 2: Schalter nicht mehr für Sprachassistenten freigegeben
+    MINOR_VERSION = 3   # 2: Schalter nicht mehr für Sprache freigegeben, 3: Räume der Clients
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -327,6 +328,17 @@ def presence_schema(c: Any, d: dict[str, Any], required: bool) -> vol.Schema:
     })
 
 
+def client_selector(c: Any, chosen: list[str]) -> SelectSelector:
+    """Mehrfachauswahl der Clients (ohne UniFi-Geräte); unbekannte gewählte MACs bleiben."""
+    hardware = c.data.devices if c and c.data else {}
+    devs = [(m, lbl) for m, lbl in (device_options(c) if c else []) if m not in hardware]
+    known = {m for m, _ in devs}
+    devs += [(m, f"{m} – unbekannt") for m in chosen if m not in known]
+    return SelectSelector(SelectSelectorConfig(
+        options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
+        multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False))
+
+
 def flatten_presence(user_input: dict[str, Any]) -> dict[str, Any]:
     """Abschnitt „Anwesenheit“ flach speichern (dieselben Schlüssel wie bei einer Person)."""
     out = {k: v for k, v in user_input.items() if k != KID_PRESENCE}
@@ -376,6 +388,8 @@ class KidSubentryFlow(ConfigSubentryFlow):
                          default=d.get(CONF_FREE_FILTER_CALENDARS, [])):
                 EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
             vol.Optional(CONF_FREE_FILTER, default=d.get(CONF_FREE_FILTER, d.get(KID_NAME, ""))): str,
+            vol.Optional(CONF_OWN_DEVICES, default=d.get(CONF_OWN_DEVICES, [])):
+                client_selector(self._coordinator(), d.get(CONF_OWN_DEVICES, [])),
             # Anwesenheit über das Handy des Kindes – wie bei einer Person, aber optional
             vol.Required(KID_PRESENCE): section(
                 presence_schema(self._coordinator(), d, required=False),
@@ -558,18 +572,12 @@ class GroupSubentryFlow(ConfigSubentryFlow):
                 if s.subentry_type == SUBENTRY_GROUP and sid != except_id]
 
     def _schema(self, d: dict[str, Any]) -> vol.Schema:
-        c = self._coordinator()
-        devs = [(m, lbl) for m, lbl in device_options(c) if m not in c.data.devices]
-        known = {m for m, _ in devs}
-        devs += [(m, f"{m} – unbekannt") for m in d.get(CONF_GROUP_DEVICES, []) if m not in known]
         return vol.Schema({
             vol.Required(CONF_GROUP_NAME, default=d.get(CONF_GROUP_NAME, "")): str,
             vol.Optional(CONF_GROUP_KEYWORDS, default=d.get(CONF_GROUP_KEYWORDS, [])):
                 TextSelector(TextSelectorConfig(multiple=True)),
             vol.Optional(CONF_GROUP_DEVICES, default=d.get(CONF_GROUP_DEVICES, [])):
-                SelectSelector(SelectSelectorConfig(
-                    options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
-                    multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False)),
+                client_selector(self._coordinator(), d.get(CONF_GROUP_DEVICES, [])),
             vol.Optional(CONF_GROUP_REST, default=d.get(CONF_GROUP_REST, False)): bool,
             vol.Optional(CONF_GROUP_HARDWARE, default=d.get(CONF_GROUP_HARDWARE, False)): bool,
         })

@@ -5,6 +5,7 @@ import time
 from typing import Any
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -52,6 +53,7 @@ class ClientNetworkSelect(ClientEntity, SelectEntity):
     """Netz eines Geräts – Auswahl setzt den Netz-Override und verbindet das Gerät neu."""
 
     _attr_icon = "mdi:lan"
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
         super().__init__(coordinator, mac, f"client_net_{mac}", "Netz-Zuordnung")

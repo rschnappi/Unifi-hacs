@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -54,19 +54,25 @@ def client_name(user: dict, mac: str) -> str:
     return user.get("name") or user.get("hostname") or mac
 
 
-def client_device_info(entry: UniFiConfigEntry, mac: str, user: dict) -> DeviceInfo:
+def client_device_info(hass: HomeAssistant, entry: UniFiConfigEntry, mac: str,
+                       user: dict) -> DeviceInfo:
     """Eigenes Gerät je Client, per MAC verknüpft: HA zeigt es bei gleicher MAC als
     „Verknüpftes Gerät“ (z. B. am Shelly oder am Handy aus der Companion-App)."""
     mac = mac.lower()
     # Vor HA 2026.8 legt HA Geräte mit gleicher MAC zusammen – dort würde das fremde Gerät
     # (Shelly, Handy …) umbenannt, deshalb ohne Verknüpfung.
     linked = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 8)
+    from .areas import find_area  # noqa: PLC0415
+
+    area = find_area(hass, entry, mac, client_name(user, mac))
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_client_{mac}")},
         connections={(CONNECTION_NETWORK_MAC, mac)} if linked else set(),
         name=f"{prefix(entry)} {client_name(user, mac)}".strip(),
         manufacturer=user.get("oui") or None,
         model="UniFi-Client",
+        # wirkt nur beim Anlegen des Geräts
+        **({"suggested_area": area.name} if area else {}),
     )
 
 
@@ -107,7 +113,7 @@ class ClientEntity(UniFiEntity):
         self._mac = mac
         self._attr_name = name
         self._attr_device_info = client_device_info(
-            coordinator.config_entry, mac, coordinator.data.users.get(mac, {}))
+            coordinator.hass, coordinator.config_entry, mac, coordinator.data.users.get(mac, {}))
 
 
 class DeviceEntity(UniFiEntity):
