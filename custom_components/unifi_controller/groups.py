@@ -132,7 +132,11 @@ def by_subentry(coordinator: UniFiCoordinator, entities: Iterable) -> dict[str |
     entry = coordinator.config_entry
     out: dict[str | None, list] = {}
     for ent in entities:
-        key = device_key(entry, (ent.device_info or {}).get("identifiers", ()))
+        info = ent.device_info
+        # Neuere HA-Versionen: Datenklasse, ältere: dict
+        ids = getattr(info, "identifiers", None) or (
+            info.get("identifiers") if type(info) is dict else None)
+        key = device_key(entry, ids or ())
         out.setdefault(client_subentry(coordinator, key) if key else None, []).append(ent)
     return out
 
