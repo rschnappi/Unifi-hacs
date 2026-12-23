@@ -462,7 +462,7 @@ data: {network: Benjamin, app: TikTok, blocked: true}
 | `binary_sensor.netz_unifi_tunnel_antwortet_<tunnel>` | aus = Site-to-Site-Tunnel steht, aber es kommen keine Antworten zurück (siehe unten) |
 | `sensor.netz_<gerät>_temperatur_<sensor>` | Temperaturen (CPU, Board …) |
 | `button.netz_unifi_controller_backup_erstellen` | Backup erzeugen, herunterladen, unter `/config/unifi_controller_backups/` ablegen (letzte 10) |
-| `sensor.netz_unifi_zertifikat_ablauf` | Ablauf des TLS-Zertifikats, das die Konsole ausliefert, mit Aussteller, Namen und Fingerabdruck. `konsole` listet die in UniFi OS hinterlegten Zertifikate – nur mit dem API-Key eines Owners/Super-Admins, sonst steht der Grund in `konsole_fehler` |
+| `sensor.netz_unifi_zertifikat_ablauf` | Ablauf des TLS-Zertifikats, das die Konsole ausliefert, mit Aussteller, Namen und Fingerabdruck. `konsole` listet die in UniFi OS hinterlegten Zertifikate, falls die Konsole den API-Key dafür annimmt. UniFi OS 6.1 lehnt ihn ab (HTTP 401, nur Admin-Anmeldung); der Grund steht dann in `konsole_fehler` |
 | `button.netz_unifi_verwaiste_entitaten_aufraumen` | entfernt Einträge, die HA noch führt, UniFi aber nicht mehr kennt (gelöschte Netze, Regeln, Portweiterleitungen, vergessene Clients). Attribut `verwaist` zeigt vorher, was wegkommt; nichts davon wird in UniFi geändert |
 | `sensor.netz_unifi_letztes_controller_backup` | letztes automatisches Backup des Controllers |
 
