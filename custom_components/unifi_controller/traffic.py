@@ -80,21 +80,36 @@ def summarize_flows(flows: Iterable[dict]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
-def summarize_sessions(sessions: Iterable[dict], names: dict[str, dict],
-                       wired: bool = False) -> list[dict[str, Any]]:
-    """Neueste zuerst. WLAN-Clients: ohne die Sitzungen, die nur das Gateway zählt – sie haben
-    keinen Access Point und laufen weiter, während das Gerät schläft."""
+def _mb(size: Any) -> float | None:
+    return None if size is None else round(float(size) / 1e6, 2)
+
+
+def summarize_sessions(sessions: Iterable[dict], names: dict[str, dict], wired: bool = False,
+                       live: dict | None = None) -> list[dict[str, Any]]:
+    """Neueste zuerst, die laufende Verbindung (``live``) voran – der Controller führt sie erst
+    nach dem Trennen als Sitzung. WLAN-Clients: ohne die Sitzungen, die nur das Gateway zählt –
+    sie haben keinen Access Point und laufen weiter, während das Gerät schläft.
+    UniFi zählt aus Sicht des Access Points/Switches: ``tx`` ist der Download des Geräts."""
+
+    def row(start: float, end: str, duration: float, src: dict, prefix: str = "") -> dict:
+        up = str(src.get("ap_mac") or src.get("sw_mac") or "").lower()
+        return {"von": _local(start), "bis": end, "dauer_min": round(duration / 60, 1),
+                "access_point": (names.get(up) or {}).get("name") or up or None,
+                "download_mb": _mb(src.get(f"{prefix}tx_bytes")),
+                "upload_mb": _mb(src.get(f"{prefix}rx_bytes"))}
+
     out = []
-    rows = [s for s in sessions if wired or s.get("ap_mac")]
-    for s in sorted(rows, key=lambda s: -(s.get("assoc_time") or 0))[:SHOWN]:
+    since = float((live or {}).get("assoc_time") or 0)
+    if live and since and (wired or live.get("ap_mac")):
+        out.append(row(since, "verbunden", max(0.0, time.time() - since), live,
+                       "wired-" if live.get("is_wired") else ""))
+    for s in sorted(sessions, key=lambda s: -(s.get("assoc_time") or 0)):
         start, duration = s.get("assoc_time"), int(s.get("duration") or 0)
-        if not start:
+        # negative Dauer: fehlerhafter Eintrag des Controllers
+        if not start or duration < 0 or start == since or not (wired or s.get("ap_mac")):
             continue
-        up = str(s.get("ap_mac") or s.get("sw_mac") or "").lower()
-        out.append({"von": _local(start), "bis": _local(start + duration),
-                    "dauer_min": round(duration / 60, 1),
-                    "access_point": (names.get(up) or {}).get("name") or up or None})
-    return out
+        out.append(row(start, _local(start + duration), duration, s))
+    return out[:SHOWN]
 
 
 def month_start(day: date, back: int = 0) -> date:
@@ -237,7 +252,8 @@ class ClientTraffic:
             self.coordinator.offline.add_sessions(mac, sessions, now)
             self.sessions[mac] = summarize_sessions(
                 sessions,
-                data.devices, wired=bool((data.users.get(mac) or {}).get("is_wired")))
+                data.devices, wired=bool((data.users.get(mac) or {}).get("is_wired")),
+                live=data.clients.get(mac))
 
     # ---- Auswertung ----------------------------------------------------------------------
     def last_days(self, mac: str, count: int) -> dict[str, list[int]]:

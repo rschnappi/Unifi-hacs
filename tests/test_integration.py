@@ -386,7 +386,9 @@ async def test_client_traffic(hass, controller, make_entry, setup, hass_storage)
     controller.data.update({
         "v2/traffic": usage, "v2/traffic-flows": flows,
         "stat/session": lambda _p, pl: [
-            {"mac": pl["mac"], "assoc_time": now - 9000, "duration": 60, "ap_mac": AP},
+            {"mac": pl["mac"], "assoc_time": now - 9000, "duration": 60, "ap_mac": AP,
+             "tx_bytes": 30_828_542, "rx_bytes": 9_494_766},
+            {"mac": pl["mac"], "assoc_time": now - 8000, "duration": -90, "ap_mac": AP},
             {"mac": pl["mac"], "assoc_time": now - 90000, "duration": 89000},
             {"mac": pl["mac"], "assoc_time": now - 600, "duration": 120, "ap_mac": AP}]})
     entry = make_entry(client_details=True, client_traffic=True)
@@ -420,6 +422,8 @@ async def test_client_traffic(hass, controller, make_entry, setup, hass_storage)
     last = state("last_seen").attributes["letzte_verbindungen"]
     assert [r["dauer_min"] for r in last] == [2.0, 1.0]
     assert last[0]["access_point"] == "AP Flur"
+    assert (last[1]["download_mb"], last[1]["upload_mb"]) == (30.83, 9.49)
+    assert last[0]["download_mb"] is None
     # Tage/Monate überstehen einen Neustart, ohne erneut abgefragt zu werden
     assert await hass.config_entries.async_unload(entry.entry_id)
     calls.clear()
@@ -427,6 +431,25 @@ async def test_client_traffic(hass, controller, make_entry, setup, hass_storage)
     await hass.async_block_till_done(wait_background_tasks=True)
     await cycle(3)
     assert len(calls) == 2
+
+
+def test_running_session():
+    """Laufende Verbindung steht oben und wird nicht doppelt gezeigt."""
+    import time
+
+    from custom_components.unifi_controller.traffic import summarize_sessions
+
+    now = int(time.time())
+    done = [{"assoc_time": now - 300, "duration": 200, "ap_mac": "ap"},
+            {"assoc_time": now - 900, "duration": 60, "ap_mac": "ap"}]
+    live = {"assoc_time": now - 300, "ap_mac": "ap", "tx_bytes": 2e6, "rx_bytes": 1e6}
+    rows = summarize_sessions(done, {}, live=live)
+    assert [r["dauer_min"] for r in rows] == [5.0, 1.0]
+    assert (rows[0]["bis"], rows[0]["download_mb"], rows[0]["upload_mb"]) == ("verbunden", 2, 1)
+    lan = {"assoc_time": now - 60, "is_wired": True, "sw_mac": "sw",
+           "wired-tx_bytes": 5e6, "wired-rx_bytes": 4e6}
+    row = summarize_sessions([], {"sw": {"name": "Switch"}}, wired=True, live=lan)[0]
+    assert (row["access_point"], row["download_mb"], row["upload_mb"]) == ("Switch", 5, 4)
 
 
 async def test_client_traffic_unsupported(hass, controller, caplog, make_entry, setup):
