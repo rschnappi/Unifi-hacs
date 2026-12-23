@@ -8,6 +8,7 @@ from homeassistant.const import CONF_HOST, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
@@ -15,6 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 from .api import UniFiClient, async_get_api_key
 from .const import CONF_KID_NETWORKS, CONF_SITE, DOMAIN, PLATFORMS
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
+from .entity import client_device_mac
 from .kids import KidManager
 from .logs import LogManager
 from .presence import PresenceManager
@@ -217,6 +219,17 @@ def _async_migrate_unique_ids(
 
 async def _async_reload(hass: HomeAssistant, entry: UniFiConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: UniFiConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Client-Geräte lassen sich löschen, wenn UniFi den Client nicht mehr kennt."""
+    mac = client_device_mac(entry, device.identifiers)
+    if mac is None:
+        return False
+    data = getattr(entry.runtime_data, "data", None)
+    return not (data and mac in data.users)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> bool:

@@ -14,7 +14,7 @@ from .const import CONF_CLIENT_SWITCHES, CONF_SWITCH_GROUPS
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .integration import switches as integration_switches
 from .kid_entities import kid_entities
-from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
+from .entity import ClientEntity, ControllerEntity, DeviceEntity, async_add_dynamic
 from .flows import APP_DOMAINS, DEFAULT_BLOCK_APPS
 from .region import async_apply, country_names, state as region_state, zone_id
 from .resources import (
@@ -238,15 +238,13 @@ class PoeSwitch(DeviceEntity, SwitchEntity):
 
 
 # ------------------------------------------------------------------ Clients
-class ClientBlockSwitch(ControllerEntity, SwitchEntity):
+class ClientBlockSwitch(ClientEntity, SwitchEntity):
     """EIN = Client gesperrt."""
 
     _attr_icon = "mdi:account-cancel"
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
-        name = coordinator.data.users[mac].get("name", mac)
-        super().__init__(coordinator, f"block_{mac}", f"Client-Sperre {name}")
-        self._mac = mac
+        super().__init__(coordinator, mac, f"block_{mac}", "Client-Sperre")
 
     @property
     def available(self) -> bool:
