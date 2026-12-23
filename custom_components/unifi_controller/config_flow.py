@@ -103,6 +103,13 @@ from .const import (
     DEFAULT_HS_TIMEOUT,
 )
 from .flows import default_kid_networks
+from .groups import (
+    CONF_GROUP_DEVICES,
+    CONF_GROUP_KEYWORDS,
+    CONF_GROUP_NAME,
+    CONF_GROUP_REST,
+    SUBENTRY_GROUP,
+)
 from .kids import (
     CONF_FREE_CALENDARS,
     CONF_FREE_FILTER,
@@ -284,6 +291,7 @@ class UniFiControllerConfigFlow(ConfigFlow, domain=DOMAIN):
         from .s2s import SUBENTRY_S2S  # noqa: PLC0415
 
         return {SUBENTRY_KID: KidSubentryFlow, SUBENTRY_PERSON: PersonSubentryFlow,
+                SUBENTRY_GROUP: GroupSubentryFlow,
                 SUBENTRY_S2S: SiteToSiteSubentryFlow}
 
 
@@ -536,6 +544,78 @@ class PersonSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="reconfigure", data_schema=self._schema(user_input or dict(sub.data)),
             errors=errors)
+
+
+class GroupSubentryFlow(ConfigSubentryFlow):
+    """Gruppe, unter der Client-Geräte auf der Integrationsseite zusammengefasst werden."""
+
+    def _coordinator(self):
+        return getattr(self._get_entry(), "runtime_data", None)
+
+    def _groups(self, except_id: str | None):
+        return [s for sid, s in self._get_entry().subentries.items()
+                if s.subentry_type == SUBENTRY_GROUP and sid != except_id]
+
+    def _schema(self, d: dict[str, Any]) -> vol.Schema:
+        c = self._coordinator()
+        devs = [(m, lbl) for m, lbl in device_options(c) if m not in c.data.devices]
+        known = {m for m, _ in devs}
+        devs += [(m, f"{m} – unbekannt") for m in d.get(CONF_GROUP_DEVICES, []) if m not in known]
+        return vol.Schema({
+            vol.Required(CONF_GROUP_NAME, default=d.get(CONF_GROUP_NAME, "")): str,
+            vol.Optional(CONF_GROUP_KEYWORDS, default=d.get(CONF_GROUP_KEYWORDS, [])):
+                TextSelector(TextSelectorConfig(multiple=True)),
+            vol.Optional(CONF_GROUP_DEVICES, default=d.get(CONF_GROUP_DEVICES, [])):
+                SelectSelector(SelectSelectorConfig(
+                    options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
+                    multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False)),
+            vol.Optional(CONF_GROUP_REST, default=d.get(CONF_GROUP_REST, False)): bool,
+        })
+
+    @staticmethod
+    def _data(user_input: dict[str, Any]) -> dict[str, Any]:
+        words = [k.strip() for k in user_input.get(CONF_GROUP_KEYWORDS) or []]
+        return {CONF_GROUP_NAME: user_input[CONF_GROUP_NAME].strip(),
+                CONF_GROUP_KEYWORDS: list(dict.fromkeys(k for k in words if k)),
+                CONF_GROUP_DEVICES: [m.lower() for m in user_input.get(CONF_GROUP_DEVICES) or []],
+                CONF_GROUP_REST: bool(user_input.get(CONF_GROUP_REST))}
+
+    def _check(self, data: dict[str, Any], except_id: str | None) -> dict[str, str]:
+        others = self._groups(except_id)
+        if not data[CONF_GROUP_NAME]:
+            return {CONF_GROUP_NAME: "name_required"}
+        if data[CONF_GROUP_NAME].lower() in {s.title.lower() for s in others}:
+            return {CONF_GROUP_NAME: "group_exists"}
+        if not (data[CONF_GROUP_KEYWORDS] or data[CONF_GROUP_DEVICES] or data[CONF_GROUP_REST]):
+            return {"base": "group_empty"}
+        if data[CONF_GROUP_REST] and any(s.data.get(CONF_GROUP_REST) for s in others):
+            return {CONF_GROUP_REST: "rest_exists"}
+        return {}
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return self._step("user", None, user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return self._step("reconfigure", self._get_reconfigure_subentry(), user_input)
+
+    def _step(self, step_id: str, sub, user_input: dict[str, Any] | None) -> SubentryFlowResult:
+        c = self._coordinator()
+        if c is None or c.data is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = self._data(user_input)
+            errors = self._check(data, sub.subentry_id if sub else None)
+            if not errors:
+                title = data[CONF_GROUP_NAME]
+                if sub is None:
+                    return self.async_create_entry(title=title, data=data)
+                return self.async_update_and_abort(self._get_entry(), sub, title=title, data=data)
+        current = user_input or (dict(sub.data) if sub else {})
+        return self.async_show_form(
+            step_id=step_id, data_schema=self._schema(current), errors=errors)
 
 
 class SiteToSiteSubentryFlow(ConfigSubentryFlow):

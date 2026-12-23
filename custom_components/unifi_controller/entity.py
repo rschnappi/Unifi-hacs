@@ -104,7 +104,7 @@ class ClientEntity(UniFiEntity):
     def __init__(self, coordinator: UniFiCoordinator, mac: str, unique_suffix: str,
                  name: str) -> None:
         super().__init__(coordinator, unique_suffix)
-        self._mac = mac
+        self._mac = self.client_mac = mac
         self._attr_name = name
         self._attr_device_info = client_device_info(
             coordinator.config_entry, mac, coordinator.data.users.get(mac, {}))
@@ -137,6 +137,8 @@ def async_add_dynamic(
     factory: Callable[[], Iterable[UniFiEntity]],
 ) -> None:
     """Entitäten anlegen und bei neuen Objekten (Gerät, WLAN, Regel…) nachziehen."""
+    from .groups import async_add_grouped  # noqa: PLC0415
+
     known: set[str] = set()
 
     @callback
@@ -146,7 +148,7 @@ def async_add_dynamic(
         new = [e for e in factory() if e.unique_id not in known]
         if new:
             known.update(e.unique_id for e in new)
-            add_entities(new)
+            async_add_grouped(coordinator, add_entities, new)
 
     _check()
     coordinator.config_entry.async_on_unload(coordinator.async_add_listener(_check))

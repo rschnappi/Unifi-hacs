@@ -39,7 +39,8 @@ async def test_trackers_survive_update(hass, caplog, make_entry, setup, state):
         for mac in (PHONE, KID_PHONE):
             reg = ent.async_get(ids[mac])
             assert reg is not None
-            assert reg.config_subentry_id is None
+            assert reg.config_subentry_id == {PHONE: "SUBA", KID_PHONE: "SUBK"}[mac]
+            assert dev.async_get(reg.device_id).config_subentry_id == reg.config_subentry_id
             siblings = {e.domain for e in er.async_entries_for_device(ent, reg.device_id)}
             assert siblings == {"device_tracker", "select", "switch"}
         assert hass.states.get(ids[PHONE]).state == "home"
@@ -125,3 +126,100 @@ async def test_tunnel_sensor(hass, controller, make_entry, setup):
     entry = make_entry()
     await setup(entry)
     assert hass.states.get(eid(hass, entry, "binary_sensor", "vpn_replies_t1")).state == "off"
+
+
+GROUP = {"name": "Strom", "keywords": ["Steckdose"], "devices": [], "rest": False}
+
+
+async def _add_group(hass, entry, **data):
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "group"), context={"source": "user"})
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**GROUP, **data})
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_group_lifecycle(hass, make_entry, setup):
+    """Gruppe anlegen, ändern, löschen – Entity-IDs und eigene Namen bleiben erhalten."""
+    entry = make_entry(client_details=True)
+    await setup(entry)
+    ent, dev = er.async_get(hass), dr.async_get(hass)
+    select = eid(hass, entry, "select", f"client_net_{PLUG}")
+    renamed = ent.async_update_entity(select, new_entity_id="select.mein_name", name="Mein Name")
+    await hass.async_block_till_done()
+    removed = []
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, lambda e: removed.append(
+        e.data["entity_id"]) if e.data["action"] == "remove" else None)
+
+    def where(mac=PLUG):
+        reg = ent.async_get(eid(hass, entry, "select", f"client_net_{mac}"))
+        assert dev.async_get(reg.device_id).config_subentry_id == reg.config_subentry_id
+        for e in er.async_entries_for_device(ent, reg.device_id):
+            assert e.config_subentry_id == reg.config_subentry_id
+            assert hass.states.get(e.entity_id).state != "unavailable"
+        return reg.config_subentry_id
+
+    assert where() is None
+    assert (await _add_group(hass, entry, keywords=[]))["errors"] == {"base": "group_empty"}
+    assert (await _add_group(hass, entry))["type"] == "create_entry"
+    sid = next(s.subentry_id for s in entry.subentries.values() if s.subentry_type == "group")
+    assert where() == sid
+    assert (await _add_group(hass, entry))["errors"] == {"name": "group_exists"}
+    # Person geht vor, auch bei ausdrücklicher Auswahl
+    flow = await entry.start_subentry_reconfigure_flow(hass, sid)
+    await hass.config_entries.subentries.async_configure(
+        flow["flow_id"], {**GROUP, "keywords": ["gibtsnicht"], "devices": [PHONE]})
+    await hass.async_block_till_done()
+    assert where() is None
+    assert where(PHONE) == "SUBA"
+    await _add_group(hass, entry, name="Rest", keywords=[], rest=True)
+    rest = next(s.subentry_id for s in entry.subentries.values() if s.title == "Rest")
+    assert where() == rest
+    assert removed == []
+    hass.config_entries.async_remove_subentry(entry, rest)
+    await hass.async_block_till_done()
+    assert where() is None
+    assert ent.async_get(renamed.entity_id).name == "Mein Name"
+
+
+async def test_group_new_client_while_running(hass, controller, make_entry, setup):
+    entry = make_entry()
+    await setup(entry)
+    await _add_group(hass, entry)
+    new = "aa:bb:cc:00:00:04"
+    controller.data["rest/user"].append(
+        {"_id": "9", "mac": new, "name": "Steckdose Neu", "last_seen": 9e9})
+    entry.runtime_data._force_config = True
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    reg = er.async_get(hass).async_get(eid(hass, entry, "select", f"client_net_{new}"))
+    assert entry.subentries[reg.config_subentry_id].title == "Strom"
+
+
+async def test_no_client_device_for_unifi_hardware(hass, controller, make_entry, setup):
+    from conftest import AP
+
+    controller.data["rest/user"].append(
+        {"_id": "8", "mac": AP, "name": "AP Flur", "last_seen": 9e9})
+    entry = make_entry()
+    dev, ent = dr.async_get(hass), er.async_get(hass)
+    old = dev.async_get_or_create(config_entry_id=entry.entry_id, name="AP Flur",
+                                  identifiers={(DOMAIN, f"{entry.entry_id}_client_{AP}")},
+                                  connections={("mac", AP)})
+    ent.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_client_net_{AP}",
+                            config_entry=entry, device_id=old.id)
+    await setup(entry)
+    assert dev.async_get(old.id) is None
+    assert eid(hass, entry, "select", f"client_net_{AP}") is None
+    assert [d for d in dr.async_entries_for_config_entry(dev, entry.entry_id)
+            if (DOMAIN, f"{entry.entry_id}_{AP}") in d.identifiers]
+
+
+@pytest.mark.parametrize(("name", "words", "pos"), [
+    ("Steckdose Küche Roborock", ["Roborock"], 16), ("Steckdosenleiste", ["steckdose"], 0),
+    ("Ruhr", ["Uhr"], None), ("Xbox", [" ", ""], None)])
+def test_keyword_position(name, words, pos):
+    from custom_components.unifi_controller.groups import keyword_position
+
+    assert keyword_position(name, words) == pos

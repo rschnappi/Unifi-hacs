@@ -64,7 +64,7 @@ async def async_setup_entry(
                     yield PoeSwitch(coordinator, mac, port["port_idx"])
         if opts.get(CONF_CLIENT_SWITCHES):
             for mac, user in data.users.items():
-                if user.get("name"):
+                if user.get("name") and mac not in data.devices:
                     yield ClientBlockSwitch(coordinator, mac)
 
     async_add_dynamic(coordinator, async_add_entities, factory)

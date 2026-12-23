@@ -38,6 +38,8 @@ async def async_setup_entry(
         cutoff = time.time() - RECENT_DAYS * 86400
         online = coordinator.data.clients
         for mac, user in coordinator.data.users.items():
+            if mac in coordinator.data.devices:   # UniFi-Geräte haben ihr eigenes Gerät
+                continue
             if mac in online or (user.get("last_seen") or 0) >= cutoff:
                 yield ClientNetworkSelect(coordinator, mac)
 
