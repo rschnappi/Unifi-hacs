@@ -23,6 +23,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .certificate import CertificateSensor
+from .discovery import DiscoverySensor
 from .coordinator import UniFiConfigEntry, UniFiCoordinator, UniFiData
 from .integration import sensors as integration_sensors
 from .kid_entities import kid_entities
@@ -229,6 +230,7 @@ async def async_setup_entry(
         yield BackupSensor(coordinator)
         yield CertificateSensor(coordinator)
         yield UnnamedSensor(coordinator)
+        yield DiscoverySensor(coordinator)
         yield from integration_sensors(coordinator)
         for nid in wg_servers(coordinator):
             yield VpnAccessSensor(coordinator, nid)

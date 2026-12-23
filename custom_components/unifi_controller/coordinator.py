@@ -174,6 +174,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
         self.insights: Any = None  # Insights, wird in __init__.py gesetzt
         self.certificate: Any = None  # CertificateWatch, wird in __init__.py gesetzt
+        self.discovery: Any = None  # DiscoveryWatch, wird in __init__.py gesetzt
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415
 
@@ -284,6 +285,8 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
             self.traffic.async_start(data)
         if self.certificate is not None:
             self.certificate.async_start()
+        if self.discovery is not None and not first:
+            self.discovery.async_start()
         if first:
             _LOGGER.debug("Erster Abruf: %.1f s", time.monotonic() - started)
         return data
