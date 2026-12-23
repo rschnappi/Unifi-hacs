@@ -13,6 +13,7 @@ from .integration import async_device_action
 from .kid_entities import kid_entities
 from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
 from .form_entities import form_entities
+from .groups import async_add_grouped
 from .resources import object_name
 from .secrets_mgmt import async_rotate_wireguard, async_rotate_wlan, is_wireguard
 
@@ -41,7 +42,7 @@ async def async_setup_entry(
                     yield PowerCycleButton(coordinator, mac, port["port_idx"])
 
     async_add_dynamic(coordinator, async_add_entities, factory)
-    async_add_entities(form_entities(coordinator, "button"))
+    async_add_grouped(coordinator, async_add_entities, form_entities(coordinator, "button"))
     for sid, ents in kid_entities(coordinator, "button").items():
         async_add_entities(ents, config_subentry_id=sid)
 

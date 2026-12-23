@@ -24,7 +24,7 @@ Getestet mit UDM Pro SE, UniFi OS 5 / Network 10.6. Sollte mit allen UniFi-OS-Ko
 | Sonstiges | Portweiterleitungen, statische Routen, DNS-Einträge, WLANs (inkl. Passwort neu erzeugen) |
 | Geräte | Online, Status, Firmware-Update, CPU, Speicher, Temperatur, Clients, IP, LED, Neustart, PoE, Power-Cycle |
 | Clients | sperren/entsperren, trennen, vergessen, Gast freigeben – optional als Schalter; Netz-Zuordnung und Sperre hängen an einem eigenen Gerät je Client, das HA per MAC mit dem echten Gerät (Shelly, Handy …) als *Verknüpftes Gerät* verbindet |
-| Gerätegruppen | Client-Geräte auf der Integrationsseite unter eigenen Einträgen zusammenfassen („Gerätegruppe hinzufügen“): per Stichwort im Namen, einzeln gewählt oder „alle übrigen“. Geräte einer Person oder eines Kindes stehen direkt dort (ab HA 2026.8) |
+| Gerätegruppen | Client-Geräte auf der Integrationsseite unter eigenen Einträgen zusammenfassen („Gerätegruppe hinzufügen“): per Stichwort im Namen, einzeln gewählt oder „alle übrigen“; auf Wunsch auch Controller, Gateway, Access Points und Switches. Geräte einer Person oder eines Kindes stehen direkt dort (ab HA 2026.8) |
 | Logs | System-Log als Logbuch-Einträge, Tageszähler, letzte Sicherheitsmeldung, Events, optional Log-Datei |
 | Fail2Ban | auffällige öffentliche IPs automatisch in eine UniFi-Adressgruppe → Firewall blockt (IPS-Treffer sofort, HA-Login-Fehlversuche mit Schwelle, Wiederholungstäter dauerhaft) |
 | Länder-Blocking | nur erlaubte Länder + Ausnahmen (z. B. Claude) von außen, als Zonen-Policies |

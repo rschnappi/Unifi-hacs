@@ -4,6 +4,9 @@ Reihenfolge: Person/Kind, zu der das Gerät gehört → Gruppe mit ausdrücklich
 Gruppe, deren Stichwort am weitesten vorne im Namen steht → Gruppe für alle übrigen Geräte.
 Ein Gerät darf nur zu einem Untereintrag gehören, deshalb gilt das Ergebnis für alle Entitäten
 des Clients (Netz-Zuordnung, Sperre, Live-Werte, Tracker).
+
+Controller, Gateway, Access Points und Switches bleiben ohne Untereintrag, außer eine Gruppe
+sammelt ausdrücklich die UniFi-Geräte.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .const import DOMAIN
 from .coordinator import UniFiCoordinator
 from .entity import client_device_mac, client_name
 from .kids import SUBENTRY_KID
@@ -26,6 +30,9 @@ CONF_GROUP_NAME = "name"
 CONF_GROUP_DEVICES = "devices"
 CONF_GROUP_KEYWORDS = "keywords"
 CONF_GROUP_REST = "rest"
+CONF_GROUP_HARDWARE = "hardware"
+
+HARDWARE = "hardware"      # Schlüssel in client_groups für alle UniFi-Geräte
 
 
 def _macs(sub: ConfigSubentry) -> set[str]:
@@ -60,16 +67,32 @@ def client_subentry(coordinator: UniFiCoordinator, mac: str) -> str | None:
     if cache is None:       # HA kann Geräte nicht zwischen Untereinträgen verschieben
         return None
     mac = mac.lower()
-    if mac not in cache:
+    if mac not in cache and mac == HARDWARE:
+        cache[mac] = next((
+            sid for sid, s in coordinator.config_entry.subentries.items()
+            if s.subentry_type == SUBENTRY_GROUP and s.data.get(CONF_GROUP_HARDWARE)), None)
+    elif mac not in cache:
         cache[mac] = find_subentry(coordinator.config_entry.subentries, mac,
                                    client_name(coordinator.data.users.get(mac, {}), mac))
     return cache[mac]
 
 
+def device_key(entry, identifiers: Iterable) -> str | None:
+    """MAC eines Clients, ``HARDWARE`` für UniFi-Geräte, None für Kinder/Personen/fremde."""
+    if mac := client_device_mac(entry, identifiers):
+        return mac
+    for dom, ident in identifiers:
+        # Controller: Entry-ID, Gerät: Entry-ID + MAC
+        if dom == DOMAIN and re.fullmatch(
+                rf"{re.escape(entry.entry_id)}(_[0-9a-f]{{2}}(:[0-9a-f]{{2}}){{5}})?", ident):
+            return HARDWARE
+    return None
+
+
 @callback
-def async_prepare_clients(hass: HomeAssistant, coordinator: UniFiCoordinator,
+def async_prepare_devices(hass: HomeAssistant, coordinator: UniFiCoordinator,
                           trackers: set[str]) -> None:
-    """Client-Geräte vor dem Start der Plattformen an ihren Platz schieben.
+    """Geräte vor dem Start der Plattformen an ihren Platz schieben.
 
     HA löscht beim Verschieben alle Entitäten, die noch am alten Untereintrag hängen – deshalb
     zuerst die Entitäten, dann das Gerät. ``trackers``: Unique-IDs der gültigen Tracker; andere
@@ -88,7 +111,7 @@ def async_prepare_clients(hass: HomeAssistant, coordinator: UniFiCoordinator,
     coordinator.client_groups = {}
     for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
         # Tracker-Geräte bis 0.39 haben nur die MAC-Verbindung
-        mac = client_device_mac(entry, device.identifiers) or next(
+        mac = device_key(entry, device.identifiers) or next(
             (v for t, v in device.connections if t == dr.CONNECTION_NETWORK_MAC), None)
         if mac is None:
             continue
@@ -105,11 +128,12 @@ def async_prepare_clients(hass: HomeAssistant, coordinator: UniFiCoordinator,
 
 
 def by_subentry(coordinator: UniFiCoordinator, entities: Iterable) -> dict[str | None, list]:
-    """Entitäten nach Untereintrag aufteilen; ohne ``client_mac`` gehören sie zu keinem."""
+    """Entitäten anhand ihres Geräts auf die Untereinträge aufteilen."""
+    entry = coordinator.config_entry
     out: dict[str | None, list] = {}
     for ent in entities:
-        mac = getattr(ent, "client_mac", None)
-        out.setdefault(client_subentry(coordinator, mac) if mac else None, []).append(ent)
+        key = device_key(entry, (ent.device_info or {}).get("identifiers", ()))
+        out.setdefault(client_subentry(coordinator, key) if key else None, []).append(ent)
     return out
 
 

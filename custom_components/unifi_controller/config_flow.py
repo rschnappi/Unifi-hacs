@@ -105,6 +105,7 @@ from .const import (
 from .flows import default_kid_networks
 from .groups import (
     CONF_GROUP_DEVICES,
+    CONF_GROUP_HARDWARE,
     CONF_GROUP_KEYWORDS,
     CONF_GROUP_NAME,
     CONF_GROUP_REST,
@@ -570,6 +571,7 @@ class GroupSubentryFlow(ConfigSubentryFlow):
                     options=[SelectOptionDict(value=m, label=lbl) for m, lbl in devs],
                     multiple=True, mode=SelectSelectorMode.DROPDOWN, sort=False)),
             vol.Optional(CONF_GROUP_REST, default=d.get(CONF_GROUP_REST, False)): bool,
+            vol.Optional(CONF_GROUP_HARDWARE, default=d.get(CONF_GROUP_HARDWARE, False)): bool,
         })
 
     @staticmethod
@@ -578,7 +580,8 @@ class GroupSubentryFlow(ConfigSubentryFlow):
         return {CONF_GROUP_NAME: user_input[CONF_GROUP_NAME].strip(),
                 CONF_GROUP_KEYWORDS: list(dict.fromkeys(k for k in words if k)),
                 CONF_GROUP_DEVICES: [m.lower() for m in user_input.get(CONF_GROUP_DEVICES) or []],
-                CONF_GROUP_REST: bool(user_input.get(CONF_GROUP_REST))}
+                CONF_GROUP_REST: bool(user_input.get(CONF_GROUP_REST)),
+                CONF_GROUP_HARDWARE: bool(user_input.get(CONF_GROUP_HARDWARE))}
 
     def _check(self, data: dict[str, Any], except_id: str | None) -> dict[str, str]:
         others = self._groups(except_id)
@@ -586,10 +589,13 @@ class GroupSubentryFlow(ConfigSubentryFlow):
             return {CONF_GROUP_NAME: "name_required"}
         if data[CONF_GROUP_NAME].lower() in {s.title.lower() for s in others}:
             return {CONF_GROUP_NAME: "group_exists"}
-        if not (data[CONF_GROUP_KEYWORDS] or data[CONF_GROUP_DEVICES] or data[CONF_GROUP_REST]):
+        if not any(data[k] for k in (CONF_GROUP_KEYWORDS, CONF_GROUP_DEVICES, CONF_GROUP_REST,
+                                     CONF_GROUP_HARDWARE)):
             return {"base": "group_empty"}
         if data[CONF_GROUP_REST] and any(s.data.get(CONF_GROUP_REST) for s in others):
             return {CONF_GROUP_REST: "rest_exists"}
+        if data[CONF_GROUP_HARDWARE] and any(s.data.get(CONF_GROUP_HARDWARE) for s in others):
+            return {CONF_GROUP_HARDWARE: "hardware_exists"}
         return {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:

@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import EVENT_ALERT, EVENT_BAN
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import ControllerEntity
+from .groups import async_add_grouped
 from .logs import EVENT_TYPES, event_type
 
 
@@ -28,7 +29,7 @@ async def async_setup_entry(
     if coordinator.logs and coordinator.logs.enabled:
         entities.append(LogEvent(coordinator))
         entities.append(AlertEvent(coordinator))
-    async_add_entities(entities)
+    async_add_grouped(coordinator, async_add_entities, entities)
 
 
 class LogEvent(ControllerEntity, EventEntity):
