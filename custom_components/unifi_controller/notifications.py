@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.components import persistent_notification as pn
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import CONF_NOTIFY_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,6 +21,8 @@ NOTIFY_CATEGORIES: dict[str, str] = {
     "presence": "Anwesenheit",
     "hotspot": "Hotspot-Gäste (Freigabe)",
     "offline": "Geräte offline (Warnung einer Gerätegruppe)",
+    "usage": "Ungewöhnlicher Datenverbrauch",
+    "report": "Wochenbericht",
 }
 PERSISTENT = "persistent_notification"
 # Dienste, die keine eigenen Empfänger sind
@@ -46,6 +48,8 @@ async def async_send(hass: HomeAssistant, options: dict[str, Any], category: str
                      title: str, message: str, data: dict[str, Any] | None = None) -> list[str]:
     """An alle für ``category`` gewählten Empfänger senden; ohne Auswahl → HA-Benachrichtigung."""
     targets = list(options.get(option_key(category)) or [PERSISTENT])
+    if url := (options.get(CONF_NOTIFY_URL) or "").strip():      # Ziel beim Antippen
+        data = {"clickAction": url, "url": url, **(data or {})}
     sent: list[str] = []
     for svc in targets:
         try:

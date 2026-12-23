@@ -78,6 +78,8 @@ Drei Bereiche: **Allgemein & Schalter**, **Logs & Fail2Ban**, **Länder-Blocking
 | Sperr-Schalter für benannte Clients | aus | ein Schalter pro Client mit Namen |
 | Live-Werte für benannte Clients | aus | je Client *Online*, *Letzte Verbindung* (solange verbunden alle 15 min aktualisiert), *WLAN-Signal* (ab 3 dB Änderung) und *Verbunden mit* (Access Point/Switch-Port) am Client-Gerät |
 | Datenverbrauch und letzte Ziele je Client | aus | *Datenverbrauch heute / 7 Tage / Monat / letzter Monat* (Attribute: die letzten 31 Tage bzw. 12 Monate, Down-/Upload), *Letztes Ziel* mit den letzten Zielen und bei *Letzte Verbindung* die laufende und die letzten Verbindungen mit Dauer, Access Point und übertragenen Daten (auch Verkehr im Heimnetz). Quelle der Verbrauchswerte ist die Traffic-Auswertung des Gateways: Verkehr innerhalb eines Netzes zählt nicht mit. Listen landen nicht in der Datenbank |
+| Warnung bei ungewöhnlichem Datenverkehr | aus | meldet ein Gerät, das an einem Tag mehr als doppelt so viel überträgt wie an jedem der bis zu 31 letzten Tage – ab 500 MB Upload bzw. 10 GB Download, je Gerät und Richtung einmal am Tag. Braucht den Datenverbrauch je Client und mindestens 7 gespeicherte Tage |
+| Wochenbericht | aus | Sonntag 18:00: Verbrauch mit den größten Verbrauchern, neue Geräte, Angriffe, Internet-Ausfälle, überfällige Geräte, Backup und Firmware-Updates. Sofort senden: `button.netz_unifi_wochenbericht_senden` |
 | Benachrichtigung bei neuem Gerät | an | siehe *Diagnose* |
 | Kindernetze | Zone „Kinder“ | App-Nutzung + App-Sperren |
 | VPN-Endpunkt | WAN-IP | Hostname für neue VPN-Zugänge |
@@ -128,6 +130,7 @@ in `sensor.netz_unifi_letzte_aktion`, Fehler meldet HA direkt.
 
 | Formular | Felder | Knöpfe |
 | --- | --- | --- |
+| Gerät benennen | MAC, Name, Netz | speichern; die Liste steht in `sensor.netz_unifi_unbenannte_gerate` (Attribut `geraete`) |
 | DNS | Domain, Typ (A/AAAA/CNAME/MX/TXT/Forward), Ziel | speichern (gleiche Domain + Typ = ändern), löschen |
 | Portweiterleitung | Name, Port außen, Ziel-IP, Port innen, Protokoll, Quelle (`any`/IP/Netz) | speichern (gleicher Name = ändern), löschen |
 | VPN-Zugang (WireGuard) | Name, Server | anlegen (Konfiguration + QR als Benachrichtigung), löschen |

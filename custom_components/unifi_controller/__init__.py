@@ -85,6 +85,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
     async_remove_stale_entities(hass, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await coordinator.offline.async_setup()
+    from .insights import Insights  # noqa: PLC0415
+
+    coordinator.insights = Insights(coordinator)
+    await coordinator.insights.async_setup()
     async_unexpose_switches(hass, entry)
     async_assign_areas(hass, entry, {
         d.id: mac for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
@@ -261,6 +265,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> bo
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok and entry.runtime_data.traffic is not None:
         await entry.runtime_data.traffic.async_unload()
+    if ok and entry.runtime_data.insights:
+        await entry.runtime_data.insights.async_unload()
     if ok and entry.runtime_data.logs:
         await hass.async_add_executor_job(entry.runtime_data.logs.close)
     return ok

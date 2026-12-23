@@ -635,3 +635,114 @@ async def test_certificate(hass, controller, make_entry, setup):
     assert "konsole" not in state.attributes and "403" in state.attributes["konsole_fehler"]
     assert state.attributes["fehler"] == "aus" and state.state != "unknown"
     assert not hass.config_entries.flow.async_progress()
+
+
+def test_unusual_usage():
+    from custom_components.unifi_controller.insights import size, unusual_usage
+
+    mb, gb = 10**6, 10**9
+    days = {f"2026-12-{d:02}": {"cam": [mb, 5 * mb], "pc": [40 * gb, gb], "neu": [0, 0]}
+            for d in range(1, 9)}
+    today = {"cam": [2 * mb, 700 * mb], "pc": [70 * gb, gb], "neu": [0, 3 * gb]}
+    # Kamera-Upload fällt auf; PC noch im Rahmen; neues Gerät hat keinen Vergleich
+    assert unusual_usage(today, days) == [("cam", 1, 700 * mb, 5 * mb)]
+    assert unusual_usage({"cam": [0, 400 * mb]}, days) == []
+    assert unusual_usage(today, dict(list(days.items())[:5])) == []
+    assert (size(700 * mb), size(2.34 * gb), size(198 * gb)) == ("700 MB", "2,3 GB", "198 GB")
+
+
+# der Kinder-Zeitplan des Testprofils prüft nach dem Umschalten verzögert nach
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_insights(hass, controller, make_entry, setup, freezer):
+    """Warnung nur einmal am Tag; Wochenbericht nur sonntags; beides an die gewählten Empfänger."""
+    from datetime import datetime, timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import (
+        async_fire_time_changed,
+        async_mock_service,
+    )
+
+    freezer.move_to(datetime(2026, 12, 24, 15, 0, tzinfo=dt_util.UTC))
+    sent = async_mock_service(hass, "notify", "handy")
+    controller.data["stat/health"] = [{"subsystem": "www", "status": "ok"}]
+    controller.data["rest/user"][0]["first_seen"] = dt_util.utcnow().timestamp() - 86400
+    entry = make_entry(client_traffic=True, client_details=True, usage_alert=True,
+                       weekly_report=True, notify_usage=["handy"], notify_report=["handy"],
+                       notify_url="/haus/netz")
+    await setup(entry)
+    c = entry.runtime_data
+    today = dt_util.now().date()
+    c.traffic.days = {(today - timedelta(days=i)).isoformat(): {PLUG: [10**6, 10**6]}
+                      for i in range(1, 15)}
+    c.traffic._today_at = float("inf")
+
+    async def cycle():
+        c.traffic.today = (dt_util.now().date().isoformat(), {PLUG: [10**6, 9 * 10**8]})
+        await c.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await cycle()
+    await cycle()
+    assert len(sent) == 1
+    assert "Steckdose X hat heute schon 900 MB hochgeladen" in sent[0].data["message"]
+    assert sent[0].data["data"]["clickAction"].startswith("/config/devices/device/")
+    # Ausfall wird mitgezählt
+    controller.data["stat/health"] = [{"subsystem": "www", "status": "error"}]
+    await cycle()
+    freezer.tick(300)
+    controller.data["stat/health"] = [{"subsystem": "www", "status": "ok"}]
+    await cycle()
+    # Donnerstag 18 Uhr: nichts, Sonntag: Bericht
+    for day, count in ((24, 1), (27, 2)):
+        at = dt_util.as_utc(datetime(2026, 12, day, 18, 0, 0, tzinfo=dt_util.get_default_time_zone()))
+        freezer.move_to(at)
+        async_fire_time_changed(hass, at)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len([s for s in sent if "Steckdose X hat" not in s.data["message"]]) == count - 1
+    text = sent[-1].data["message"]
+    assert "Neue Geräte: Handy A" in text and "1 Ausfälle, zusammen 5 min" in text
+    assert "zur Vorwoche" in text or "übertragen" in text
+    assert sent[-1].data["data"]["clickAction"] == "/haus/netz"
+
+
+async def test_name_device(hass, controller, make_entry, setup):
+    """Unbenanntes Gerät laden, benennen und einem Netz zuordnen."""
+    import time
+
+    mac = "ca:bb:cc:00:00:09"
+    controller.data["rest/user"].append(
+        {"_id": "9", "mac": mac, "hostname": "tv", "last_seen": time.time()})
+    writes = []
+
+    async def request(_client, method, path, payload=None):
+        if method != "GET" and path.startswith("rest/user/"):
+            writes.append((path, payload))
+            controller.data["rest/user"][3].update(payload)
+        found = controller.data.get(path.split("?")[0], [])
+        return found(path, payload) if callable(found) else found
+
+    controller.request = request
+    entry = make_entry(client_details=True)
+    await setup(entry)
+    sensor = eid(hass, entry, "sensor", "unnamed_clients")
+    assert hass.states.get(sensor).state == "1"
+    row = hass.states.get(sensor).attributes["geraete"][0]
+    assert row["mac"] == mac and row["zufaellige_mac"] and not row["online"]
+
+    async def call(domain, service, key, **data):
+        await hass.services.async_call(domain, service, {
+            "entity_id": eid(hass, entry, domain, f"unnamed_form_{key}"), **data}, blocking=True)
+
+    await call("select", "select_option", "record", option=f"tv ({mac})")
+    await call("text", "set_value", "name", value="Handy A")
+    with pytest.raises(Exception, match="schon ein anderes"):
+        await call("button", "press", "save")
+    assert not writes
+    await call("text", "set_value", "name", value="Fernseher")
+    await call("select", "select_option", "network", option="Kinder")
+    await call("button", "press", "save")
+    await hass.async_block_till_done()
+    assert writes[0][1]["name"] == "Fernseher"
+    assert writes[1][1]["virtual_network_override_id"] == "n1"
+    assert hass.states.get(sensor).state == "0"
