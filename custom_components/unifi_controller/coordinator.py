@@ -165,6 +165,9 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         self.new_clients = NewClientWatcher(
             hass, self, entry.options.get(CONF_NEW_CLIENT_NOTIFY, True))
         self.apps = AppUsage(self, entry.options.get(CONF_KID_NETWORKS))
+        from .tunnel import TunnelWatch  # noqa: PLC0415
+
+        self.tunnels = TunnelWatch(self)
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415
 
@@ -251,6 +254,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         try:
             await self.new_clients.async_check(data.clients)
             await self.apps.async_poll()
+            await self.tunnels.async_poll(data.config.get("networks", {}))
         except Exception:  # noqa: BLE001 – Zusatzfunktionen dürfen den Abruf nie stoppen
             _LOGGER.exception("Zusatzauswertung fehlgeschlagen")
         return data

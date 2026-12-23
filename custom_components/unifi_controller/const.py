@@ -26,6 +26,7 @@ CONF_SECRET_NAME = "secret_name"
 
 CONF_PREFIX = "prefix"
 CONF_CLIENT_SWITCHES = "client_switches"
+CONF_CLIENT_DETAILS = "client_details"
 CONF_CONFIG_INTERVAL = "config_interval"
 CONF_SWITCH_GROUPS = "switch_groups"
 

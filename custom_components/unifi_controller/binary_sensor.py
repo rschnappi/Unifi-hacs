@@ -5,10 +5,12 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
 from .presence_entities import presence_entities
+from .quality import ClientOnline, detail_macs
 
 VPN_TUNNEL_PURPOSES = {"site-vpn": "Site-to-Site", "vpn-client": "VPN-Client"}
 
@@ -36,6 +38,10 @@ async def async_setup_entry(
         for nid, net in coordinator.data.config.get("networks", {}).items():
             if net.get("purpose") in VPN_TUNNEL_PURPOSES:
                 yield VpnTunnel(coordinator, nid)
+            if net.get("purpose") == "site-vpn":
+                yield TunnelReplies(coordinator, nid)
+        for mac in detail_macs(coordinator):
+            yield ClientOnline(coordinator, mac)
 
     async_add_dynamic(coordinator, async_add_entities, factory)
     for sid, ents in presence_entities(coordinator, "binary_sensor").items():
@@ -164,4 +170,37 @@ class VpnTunnel(ControllerEntity, BinarySensorEntity):
             "art": VPN_TUNNEL_PURPOSES.get(net.get("purpose"), net.get("purpose")),
             "vpn_typ": net.get("vpn_type"),
             "remote_netze": net.get("remote_vpn_subnets") or [],
+        }
+
+
+class TunnelReplies(ControllerEntity, BinarySensorEntity):
+    """AUS = Tunnel steht, aber es kommen keine Antworten zurück (siehe tunnel.py)."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_icon = "mdi:swap-horizontal"
+
+    def __init__(self, coordinator: UniFiCoordinator, nid: str) -> None:
+        net = coordinator.data.config["networks"][nid]
+        super().__init__(coordinator, f"vpn_replies_{nid}",
+                         f"Tunnel antwortet {net.get('name') or nid}")
+        self._nid = nid
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._nid in self.coordinator.tunnels.states
+
+    @property
+    def is_on(self) -> bool | None:
+        st = self.coordinator.tunnels.states.get(self._nid)
+        return st.ok if st else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        st = self.coordinator.tunnels.states.get(self._nid)
+        if st is None:
+            return {}
+        return {
+            "letzte_antwort": dt_util.utc_from_timestamp(st.last_reply).isoformat()
+            if st.last_reply else None,
+            "unbeantwortet": st.unanswered, "ziele": list(st.targets),
         }

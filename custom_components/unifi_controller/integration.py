@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
 from .api import UniFiApiError
@@ -241,6 +242,7 @@ class AclRuleSwitch(ControllerEntity, SwitchEntity):
     """ACL-Regel (Switch-ACL) ein/aus – offizielle API."""
 
     _attr_icon = "mdi:shield-check-outline"
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
 
     def __init__(self, coordinator: UniFiCoordinator, rule_id: str) -> None:
         from .resources import name_key  # noqa: PLC0415

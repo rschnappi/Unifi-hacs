@@ -1,0 +1,127 @@
+"""Verhalten in einem echten Home Assistant (Registries, Geräte, Freigaben)."""
+from __future__ import annotations
+
+from conftest import DOMAIN, KID_PHONE, PHONE, PLUG
+from homeassistant.components.homeassistant.exposed_entities import (
+    async_expose_entity,
+    async_should_expose,
+)
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+
+def eid(hass, entry, domain, suffix):
+    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{suffix}")
+
+
+@pytest.mark.parametrize("state", ["bis_0.39", "von_0.40.0_geloescht"])
+async def test_trackers_survive_update(hass, caplog, make_entry, setup, state):
+    """0.40.0 hat die Tracker gelöscht – IDs und Gerät müssen ein Update überstehen."""
+    entry = make_entry()
+    dev, ent = dr.async_get(hass), er.async_get(hass)
+    ids = {}
+    for sub, mac, name in (("SUBA", PHONE, "a_alt"), ("SUBK", KID_PHONE, "k_alt"),
+                           ("SUBA", "aa:bb:cc:00:00:99", "weg")):
+        device = dev.async_get_or_create(
+            config_entry_id=entry.entry_id, config_subentry_id=sub,
+            connections={("mac", mac)}, name="Pixel")
+        ids[mac] = ent.async_get_or_create(
+            "device_tracker", DOMAIN, f"{entry.entry_id}_person_{sub}_{mac}", config_entry=entry,
+            config_subentry_id=sub, device_id=device.id, suggested_object_id=name).entity_id
+    if state != "bis_0.39":
+        for e in ids.values():
+            ent.async_remove(e)
+    await setup(entry)
+    for _ in range(2):     # auch nach dem Neuladen
+        for mac in (PHONE, KID_PHONE):
+            reg = ent.async_get(ids[mac])
+            assert reg is not None
+            assert reg.config_subentry_id is None
+            siblings = {e.domain for e in er.async_entries_for_device(ent, reg.device_id)}
+            assert siblings == {"device_tracker", "select", "switch"}
+        assert hass.states.get(ids[PHONE]).state == "home"
+        assert ent.async_get(ids["aa:bb:cc:00:00:99"]) is None
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert "different config subentry" not in caplog.text
+
+
+async def test_foreign_device_untouched(hass, make_entry, setup):
+    other = MockConfigEntry(domain="shelly")
+    other.add_to_hass(hass)
+    dev = dr.async_get(hass)
+    plug = dev.async_get_or_create(config_entry_id=other.entry_id, connections={("mac", PLUG)},
+                                   identifiers={("shelly", "1")}, name="Shelly")
+    await setup(make_entry())
+    assert dev.async_get(plug.id).name == "Shelly"
+
+
+async def test_switches_not_exposed(hass, make_entry, setup):
+    """Frühere Freigaben einmalig zurücknehmen, bewusste danach behalten."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = make_entry(minor_version=1)
+    old = er.async_get(hass).async_get_or_create(
+        "switch", DOMAIN, f"{entry.entry_id}_block_{PHONE}", config_entry=entry).entity_id
+    async_expose_entity(hass, "conversation", old, True)
+    await setup(entry)
+    assert entry.minor_version == 2
+    switches = [e.entity_id for e in er.async_entries_for_config_entry(
+        er.async_get(hass), entry.entry_id) if e.domain == "switch"]
+    assert old in switches and eid(hass, entry, "switch", "block_" + PLUG) in switches
+    assert any("kind_k_internet" in s for s in switches)
+    assert not [s for s in switches if async_should_expose(hass, "conversation", s)]
+    async_expose_entity(hass, "conversation", old, True)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert async_should_expose(hass, "conversation", old)
+
+
+async def test_quality_and_clients(hass, controller, make_entry, setup):
+    entry = make_entry(client_details=True)
+    await setup(entry)
+
+    def value(domain, suffix):
+        e = eid(hass, entry, domain, suffix)
+        return hass.states.get(e).state if e else None
+
+    from conftest import AP, GW
+
+    assert value("sensor", f"{AP}_radio_ng_cu_total") == "34.0"
+    assert value("sensor", f"{AP}_radio_ng_tx_retries_pct") == "28.4"
+    assert value("sensor", f"{AP}_mesh_signal") == "-72.0"
+    assert value("sensor", f"{AP}_satisfaction") == "96.0"
+    assert float(value("sensor", f"{GW}_poe_total")) == pytest.approx(14.35, abs=0.1)
+    assert value("sensor", f"{GW}_poe_power_1") == "10.4"
+    assert value("sensor", f"{GW}_poe_power_2") is None       # liefert keinen Strom
+    assert value("binary_sensor", f"client_online_{PHONE}") == "on"
+    assert value("binary_sensor", f"client_online_{PLUG}") == "off"
+    assert value("sensor", f"client_uplink_{PHONE}") == "AP Flur"
+    assert value("sensor", f"client_signal_{PHONE}") == "-60.0"
+    # kleine Schwankung nicht melden, große schon
+    for signal, shown in ((-61, "-60.0"), (-66, "-66.0")):
+        controller.data["stat/sta"][0]["signal"] = signal
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert value("sensor", f"client_signal_{PHONE}") == shown
+
+
+async def test_client_details_off_by_default(hass, make_entry, setup):
+    entry = make_entry()
+    await setup(entry)
+    assert eid(hass, entry, "binary_sensor", f"client_online_{PHONE}") is None
+
+
+async def test_tunnel_sensor(hass, controller, make_entry, setup):
+    import time
+
+    now = int(time.time() * 1000)
+    controller.data["v2/traffic-flows"] = {"data": [
+        {"flow_start_time": now - i * 1000, "flow_end_time": now, "out": {"network_id": "t1"},
+         "destination": {"ip": f"10.9.0.{i % 2}", "port": 1812},
+         "traffic_data": {"packets_tx": 2, "packets_rx": 0}} for i in range(5)]}
+    entry = make_entry()
+    await setup(entry)
+    assert hass.states.get(eid(hass, entry, "binary_sensor", "vpn_replies_t1")).state == "off"

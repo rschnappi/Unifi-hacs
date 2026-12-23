@@ -97,9 +97,21 @@ jobs:
           print(f"{len(mods)} Module importiert:", ", ".join(sorted(mods)))
           PY
 
+  tests:
+    name: Tests in Home Assistant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.14"}
+      - run: |
+          pip install pytest-homeassistant-custom-component segno
+          pip uninstall -y pytest-sugar      # braucht das entfernte Modul distutils
+      - run: python -m pytest -q
+
   deliver:
     name: PR, Merge & Release
-    needs: [lint, hassfest, hacs, import]
+    needs: [lint, hassfest, hacs, import, tests]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:

@@ -41,6 +41,7 @@ from .api import UniFiApiError, UniFiAuthError, UniFiClient, async_get_api_key
 from .const import (
     CONF_API_KEY,
     CONF_BAN_GROUP,
+    CONF_CLIENT_DETAILS,
     CONF_CLIENT_SWITCHES,
     CONF_FW_MANUAL,
     CONF_FW_MAX_AP,
@@ -203,6 +204,7 @@ def dt_now_iso() -> str:
 
 class UniFiControllerConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2   # 2: Schalter nicht mehr für Sprachassistenten freigegeben
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -980,6 +982,7 @@ class UniFiControllerOptionsFlow(OptionsFlow):
                 CONF_SWITCH_GROUPS, default=o.get(CONF_SWITCH_GROUPS, SWITCH_GROUP_KEYS)
             ): cv.multi_select({g.key: GROUP_LABELS.get(g.key, g.key) for g in SWITCH_GROUPS}),
             vol.Required(CONF_CLIENT_SWITCHES, default=o.get(CONF_CLIENT_SWITCHES, False)): bool,
+            vol.Required(CONF_CLIENT_DETAILS, default=o.get(CONF_CLIENT_DETAILS, False)): bool,
             vol.Required(CONF_NEW_CLIENT_NOTIFY,
                          default=o.get(CONF_NEW_CLIENT_NOTIFY, True)): bool,
             vol.Optional(CONF_KID_NETWORKS, default=kid_default): SelectSelector(

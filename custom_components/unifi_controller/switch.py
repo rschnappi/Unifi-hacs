@@ -76,6 +76,8 @@ async def async_setup_entry(
 class ResourceSwitch(ControllerEntity, SwitchEntity):
     """Schaltet ein Boolean-Feld (meist 'enabled') eines Config-Objekts."""
 
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
+
     def __init__(self, coordinator: UniFiCoordinator, group: SwitchGroup, obj_id: str) -> None:
         obj = coordinator.data.config[group.dataset][obj_id]
         super().__init__(
@@ -135,6 +137,7 @@ class RegionSwitch(ControllerEntity, SwitchEntity):
     """Schaltet die „Rest blocken“-Policies des Länder-Blockings (Allow-Regeln bleiben)."""
 
     _attr_icon = "mdi:earth-off"
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         super().__init__(coordinator, "region_blocking", "Länder-Blocking")
@@ -242,6 +245,7 @@ class ClientBlockSwitch(ClientEntity, SwitchEntity):
     """EIN = Client gesperrt."""
 
     _attr_icon = "mdi:account-cancel"
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
         super().__init__(coordinator, mac, f"block_{mac}", "Client-Sperre")
@@ -317,6 +321,7 @@ class AppBlockSwitch(ControllerEntity, SwitchEntity):
     """EIN = App im Netz gesperrt (Traffic-Regel mit den App-Domains)."""
 
     _attr_icon = "mdi:cellphone-remove"
+    _attr_entity_category = EntityCategory.CONFIG   # nicht für Sprachassistenten
 
     def __init__(self, coordinator: UniFiCoordinator, net_id: str, app: str) -> None:
         net = coordinator.data.config["networks"][net_id]

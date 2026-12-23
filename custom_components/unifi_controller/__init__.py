@@ -17,6 +17,7 @@ from .api import UniFiClient, async_get_api_key
 from .const import CONF_KID_NETWORKS, CONF_SITE, DOMAIN, PLATFORMS
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import client_device_mac
+from .exposure import async_unexpose_switches
 from .kids import KidManager
 from .logs import LogManager
 from .presence import PresenceManager
@@ -70,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
     entry.async_on_unload(coordinator.hotspot.async_unload)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_unexpose_switches(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 

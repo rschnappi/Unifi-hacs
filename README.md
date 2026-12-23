@@ -73,6 +73,7 @@ Drei Bereiche: **Allgemein & Schalter**, **Logs & Fail2Ban**, **Länder-Blocking
 | Abfrageintervall Konfiguration | 120 s | Netze, Policies, WLANs … – nach jedem Schreibzugriff sofort |
 | Schalter anlegen für | alle | welche Objektgruppen als Schalter erscheinen |
 | Sperr-Schalter für benannte Clients | aus | ein Schalter pro Client mit Namen |
+| Live-Werte für benannte Clients | aus | je Client *Online*, *WLAN-Signal* (ab 3 dB Änderung) und *Verbunden mit* (Access Point/Switch-Port) am Client-Gerät |
 | Benachrichtigung bei neuem Gerät | an | siehe *Diagnose* |
 | Kindernetze | Zone „Kinder“ | App-Nutzung + App-Sperren |
 | VPN-Endpunkt | WAN-IP | Hostname für neue VPN-Zugänge |
@@ -107,6 +108,13 @@ Mit Präfix `Netz` (Beispiele aus einer echten Installation):
 | `sensor.netz_unifi_letzte_aktion` | Ergebnis der letzten Dashboard-Formular-Aktion (Attribute `formular`, `erfolgreich`, `zeit`) |
 
 Logs, Fail2Ban, Länder-Blocking, Diagnose, VPN-Zugänge, Kinder und Betrieb: siehe unten.
+
+### Sprachassistenten
+
+Alle Schalter dieser Integration (Firewall, Netze, WLANs, VPN, Sperren, Kinder-Internet …) haben die Kategorie
+*Konfiguration* und werden nicht für Assist, Google oder Alexa freigegeben – sonst könnte „schalte alles aus“ das Netz
+lahmlegen. Beim Update auf 0.41 werden frühere Freigaben einmalig zurückgenommen. Wer einen Schalter doch per Sprache
+bedienen will, gibt ihn danach unter *Einstellungen → Sprachassistenten → Verfügbar machen* frei.
 
 ### Dashboard-Formulare
 
@@ -443,6 +451,10 @@ data: {network: Benjamin, app: TikTok, blocked: true}
 | `button.netz_unifi_speedtest_starten`, `sensor.netz_unifi_speedtest_download/_upload/_latenz` | Speedtest (Fehlversuche, z. B. über eine tote WAN2, werden ignoriert) |
 | `binary_sensor.netz_<gateway>_wan1` / `_wan2`, `sensor.netz_<gateway>_aktive_wan_leitung` | WAN-Status inkl. Verfügbarkeit; Failover per Automation auf Zustandswechsel |
 | `sensor.netz_<gerät>_port_<n>` | Link-Speed (0 = kein Link); Fehler, Duplex, PoE, verbundenes Gerät, `problem: true` bei 10 Mbit/Halbduplex/vielen Fehlern |
+| `sensor.netz_<gerät>_port_<n>_poe_leistung`, `sensor.netz_<gateway>_poe_gesamt` | PoE-Leistung in Watt mit Verlauf |
+| `sensor.netz_<ap>_wlan_<band>_auslastung` / `_wiederholungen` | Kanalauslastung und Sendewiederholungen je Funkband |
+| `sensor.netz_<ap>_wlan_erlebnis`, `sensor.netz_<ap>_mesh_signal` | WLAN-Erlebnis laut UniFi; Signal der Funkstrecke bei Access Points ohne Kabel |
+| `binary_sensor.netz_unifi_tunnel_antwortet_<tunnel>` | aus = Site-to-Site-Tunnel steht, aber es kommen keine Antworten zurück (siehe unten) |
 | `sensor.netz_<gerät>_temperatur_<sensor>` | Temperaturen (CPU, Board …) |
 | `button.netz_unifi_controller_backup_erstellen` | Backup erzeugen, herunterladen, unter `/config/unifi_controller_backups/` ablegen (letzte 10) |
 | `sensor.netz_unifi_letztes_controller_backup` | letztes automatisches Backup des Controllers |
@@ -472,6 +484,12 @@ ab, zeigt eine **Vorschau** (was vorhanden ist, was angelegt würde, Stolperstei
 
 Dienste: `unifi_controller.site_to_site` (prüfen/einrichten per Automation) und
 `unifi_controller.site_to_site_document` (Anleitung neu erzeugen, liest PSK/Secret live aus UniFi).
+
+**Antwortet der Tunnel wirklich?** Der Verbindungsstatus zeigt nur, dass IPsec steht. Fehlt auf der Gegenseite z. B.
+die Rückroute, bleibt er „verbunden“. `binary_sensor.netz_unifi_tunnel_antwortet_<tunnel>` wertet deshalb alle 2 Minuten
+die Flows in den Tunnel aus und geht auf *aus*, wenn seit der letzten Antwort mindestens 4 Verbindungen unbeantwortet
+blieben – zu mindestens 2 Zielen oder zu einem RADIUS-Server. Ohne Verkehr bleibt der letzte Stand stehen; ein Ausfall
+fällt also erst auf, wenn jemand den Tunnel benutzt.
 
 ### Firmware in Topologie-Reihenfolge
 
