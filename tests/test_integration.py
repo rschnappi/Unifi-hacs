@@ -585,3 +585,53 @@ async def test_cleanup_button(hass, controller, make_entry, setup):
     controller.data["v2/trafficrules"] = rules
     await refresh()
     assert hass.states.get(rule).state == "on"
+
+
+async def test_certificate(hass, controller, make_entry, setup):
+    """Ablauf aus dem ausgelieferten Zertifikat; der private Schlüssel taucht nirgends auf."""
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import patch
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from custom_components.unifi_controller.api import UniFiAuthError
+    from custom_components.unifi_controller.certificate import describe, parse_list
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "fw.example")])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(1)
+            .not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("fw.example")]), False)
+            .sign(key, hashes.SHA256()))
+    controller.data["userCertificates"] = [
+        {"id": "1", "name": "LE", "active": True, "valid_to": "2027-02-20T01:57:48Z",
+         "fingerprint": "AA:BB", "key": "GEHEIM", "cert": "GEHEIM"}]
+    entry = make_entry()
+    with patch("custom_components.unifi_controller.certificate.read_served",
+               return_value=describe(cert)):
+        await setup(entry)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(eid(hass, entry, "sensor", "certificate"))
+    assert datetime.fromisoformat(state.state) == now + timedelta(days=30)
+    assert state.attributes["namen"] == ["fw.example"] and state.attributes["selbst_signiert"]
+    assert state.attributes["konsole"] == [
+        {"name": "LE", "aktiv": True, "ablauf": "2027-02-19", "fingerabdruck": "aabb"}] or \
+        state.attributes["konsole"][0]["ablauf"] == "2027-02-20"
+    assert "GEHEIM" not in str(state.attributes)
+    assert parse_list([{"validTo": 1803088668000}])[0]["ablauf"].startswith("2027-02-")
+
+    def denied(_p, _pl):
+        raise UniFiAuthError("HTTP 403")
+
+    # ohne Berechtigung: Grund anzeigen, keine Neuanmeldung auslösen
+    controller.data["userCertificates"] = denied
+    entry.runtime_data.certificate._next = 0
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(eid(hass, entry, "sensor", "certificate"))
+    assert "konsole" not in state.attributes and "403" in state.attributes["konsole_fehler"]
+    assert state.attributes["fehler"] == "aus" and state.state != "unknown"
+    assert not hass.config_entries.flow.async_progress()

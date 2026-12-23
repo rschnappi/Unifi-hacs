@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .certificate import CertificateSensor
 from .coordinator import UniFiConfigEntry, UniFiCoordinator, UniFiData
 from .integration import sensors as integration_sensors
 from .kid_entities import kid_entities
@@ -225,6 +226,7 @@ async def async_setup_entry(
         for key, name, unit, icon in SPEEDTEST_SENSORS:
             yield SpeedtestSensor(coordinator, key, name, unit, icon)
         yield BackupSensor(coordinator)
+        yield CertificateSensor(coordinator)
         yield from integration_sensors(coordinator)
         for nid in wg_servers(coordinator):
             yield VpnAccessSensor(coordinator, nid)

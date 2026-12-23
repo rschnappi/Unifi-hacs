@@ -72,11 +72,12 @@ class FakeController:
 def controller():
     fake = FakeController()
 
-    async def _request(self, method, path, payload=None):
+    async def _request(self, method, path, payload=None, url=None):
         return await fake.request(self, method, path, payload)
 
     with patch(f"custom_components.{DOMAIN}.api.UniFiClient._request_once", _request), \
-            patch(f"custom_components.{DOMAIN}.api.UniFiClient.site_id", return_value="s"):
+            patch(f"custom_components.{DOMAIN}.api.UniFiClient.site_id", return_value="s"), \
+            patch(f"custom_components.{DOMAIN}.certificate.read_served", side_effect=OSError("aus")):
         yield fake
 
 

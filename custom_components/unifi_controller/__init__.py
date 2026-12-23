@@ -59,6 +59,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
     from .offline import OfflineWatch, async_remove_stale_entities  # noqa: PLC0415
 
     coordinator.offline = OfflineWatch(coordinator)
+    from .certificate import CertificateWatch  # noqa: PLC0415
+
+    coordinator.certificate = CertificateWatch(coordinator)
     if entry.options.get(CONF_CLIENT_TRAFFIC):
         from .traffic import ClientTraffic  # noqa: PLC0415
 
