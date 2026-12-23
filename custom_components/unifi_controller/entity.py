@@ -104,7 +104,7 @@ class ClientEntity(UniFiEntity):
     def __init__(self, coordinator: UniFiCoordinator, mac: str, unique_suffix: str,
                  name: str) -> None:
         super().__init__(coordinator, unique_suffix)
-        self._mac = self.client_mac = mac
+        self._mac = mac
         self._attr_name = name
         self._attr_device_info = client_device_info(
             coordinator.config_entry, mac, coordinator.data.users.get(mac, {}))

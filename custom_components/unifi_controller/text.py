@@ -6,6 +6,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import UniFiConfigEntry
 from .form_entities import form_entities
+from .groups import async_add_grouped
 
 
 async def async_setup_entry(
@@ -13,4 +14,4 @@ async def async_setup_entry(
     entry: UniFiConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities(form_entities(entry.runtime_data, "text"))
+    async_add_grouped(entry.runtime_data, async_add_entities, form_entities(entry.runtime_data, "text"))

@@ -223,3 +223,42 @@ def test_keyword_position(name, words, pos):
     from custom_components.unifi_controller.groups import keyword_position
 
     assert keyword_position(name, words) == pos
+
+
+async def test_hardware_group(hass, make_entry, setup):
+    """Controller und UniFi-Geräte mit allen Entitäten in eine Gruppe und wieder heraus."""
+    entry = make_entry(client_details=True)
+    await setup(entry)
+    ent, dev = er.async_get(hass), dr.async_get(hass)
+
+    def entities():
+        return {e.unique_id: e.entity_id
+                for e in er.async_entries_for_config_entry(ent, entry.entry_id)}
+
+    def subs(client: bool):
+        """Untereinträge der UniFi-Geräte bzw. der Steckdose (Client)."""
+        out = set()
+        for d in dr.async_entries_for_config_entry(dev, entry.entry_id):
+            ident = next(iter(d.identifiers))[1]
+            if (PLUG in ident) if client else not any(
+                    x in ident for x in ("_client_", "_kid_", "_person_")):
+                out.add(d.config_subentry_id)
+                out |= {e.config_subentry_id for e in er.async_entries_for_device(
+                    ent, d.id, include_disabled_entities=True)}
+        return out
+
+    before = entities()
+    states = {s.entity_id for s in hass.states.async_all() if s.state == "unavailable"}
+    assert subs(False) == {None}
+    await _add_group(hass, entry, name="UniFi", keywords=[], hardware=True)
+    sid = next(s.subentry_id for s in entry.subentries.values() if s.title == "UniFi")
+    assert subs(False) == {sid}
+    assert subs(True) == {None}
+    assert entities() == before
+    assert {s.entity_id for s in hass.states.async_all() if s.state == "unavailable"} == states
+    result = await _add_group(hass, entry, name="Zwei", keywords=[], hardware=True)
+    assert result["errors"] == {"hardware": "hardware_exists"}
+    hass.config_entries.async_remove_subentry(entry, sid)
+    await hass.async_block_till_done()
+    assert subs(False) == {None}
+    assert entities() == before

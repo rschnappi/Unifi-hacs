@@ -112,7 +112,7 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
 
     def __init__(self, coordinator: UniFiCoordinator, person: Person, mac: str) -> None:
         super().__init__(coordinator, person)
-        self._mac = self.client_mac = mac
+        self._mac = mac
         self._uid = f"{coordinator.config_entry.entry_id}_person_{person.subentry_id}_{mac}"
         self._attr_mac_address = mac
         self._attr_name = "Anwesenheit"

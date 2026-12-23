@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from .api import UniFiApiError
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .form_entities import form_entities
+from .groups import async_add_grouped
 from .entity import ClientEntity, async_add_dynamic
 
 AUTO = "Automatisch (keine Zuordnung)"
@@ -44,7 +45,7 @@ async def async_setup_entry(
                 yield ClientNetworkSelect(coordinator, mac)
 
     async_add_dynamic(coordinator, async_add_entities, factory)
-    async_add_entities(form_entities(coordinator, "select"))
+    async_add_grouped(coordinator, async_add_entities, form_entities(coordinator, "select"))
 
 
 class ClientNetworkSelect(ClientEntity, SelectEntity):
