@@ -1,6 +1,6 @@
 """Client-Geräte unter Untereinträgen zusammenfassen (Integrationsseite).
 
-Reihenfolge: Person/Kind, zu der das Gerät gehört → Gruppe mit ausdrücklicher Auswahl →
+Reihenfolge: Person/Kind (Anwesenheit) → weitere Geräte eines Kindes → Gruppe mit ausdrücklicher Auswahl →
 Gruppe, deren Stichwort am weitesten vorne im Namen steht → Gruppe für alle übrigen Geräte.
 Ein Gerät darf nur zu einem Untereintrag gehören, deshalb gilt das Ergebnis für alle Entitäten
 des Clients (Netz-Zuordnung, Sperre, Live-Werte, Tracker).
@@ -22,7 +22,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
 from .coordinator import UniFiCoordinator
 from .entity import client_device_mac, client_name
-from .kids import SUBENTRY_KID
+from .kids import CONF_OWN_DEVICES, SUBENTRY_KID
 from .presence import CONF_DEVICES, SUBENTRY_PERSON
 
 SUBENTRY_GROUP = "group"
@@ -35,8 +35,8 @@ CONF_GROUP_HARDWARE = "hardware"
 HARDWARE = "hardware"      # Schlüssel in client_groups für alle UniFi-Geräte
 
 
-def _macs(sub: ConfigSubentry) -> set[str]:
-    return {str(m).lower() for m in sub.data.get(CONF_DEVICES) or []}
+def _macs(sub: ConfigSubentry, key: str = CONF_DEVICES) -> set[str]:
+    return {str(m).lower() for m in sub.data.get(key) or []}
 
 
 def keyword_position(name: str, keywords: Iterable[str]) -> int | None:
@@ -48,9 +48,10 @@ def keyword_position(name: str, keywords: Iterable[str]) -> int | None:
 
 def find_subentry(subentries: Mapping[str, ConfigSubentry], mac: str, name: str) -> str | None:
     """Untereintrag eines Clients (None = keiner)."""
-    for kind in (SUBENTRY_PERSON, SUBENTRY_KID, SUBENTRY_GROUP):
+    for kind, key in ((SUBENTRY_PERSON, CONF_DEVICES), (SUBENTRY_KID, CONF_DEVICES),
+                      (SUBENTRY_KID, CONF_OWN_DEVICES), (SUBENTRY_GROUP, CONF_GROUP_DEVICES)):
         for sid, sub in subentries.items():
-            if sub.subentry_type == kind and mac in _macs(sub):
+            if sub.subentry_type == kind and mac in _macs(sub, key):
                 return sid
     groups = [(sid, s.data) for sid, s in subentries.items() if s.subentry_type == SUBENTRY_GROUP]
     hits = [(pos, sid) for sid, data in groups

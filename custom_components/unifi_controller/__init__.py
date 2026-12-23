@@ -14,6 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import UniFiClient, async_get_api_key
+from .areas import async_assign_areas
 from .const import CONF_KID_NETWORKS, CONF_SITE, DOMAIN, PLATFORMS
 from .coordinator import UniFiConfigEntry, UniFiCoordinator
 from .entity import client_device_mac
@@ -73,6 +74,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_unexpose_switches(hass, entry)
+    async_assign_areas(hass, entry, {
+        d.id: mac for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        if (mac := client_device_mac(entry, d.identifiers))})
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 

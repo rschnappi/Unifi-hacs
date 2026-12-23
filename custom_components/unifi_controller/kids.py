@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 SUBENTRY_KID = "kid"
+CONF_OWN_DEVICES = "own_devices"   # weitere Geräte des Kindes (nur Anzeige, keine Anwesenheit)
 CONF_NAME = "name"
 CONF_NETWORK = "network_id"
 CONF_UNLOCK = "unlock"

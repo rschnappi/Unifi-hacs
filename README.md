@@ -25,6 +25,7 @@ Getestet mit UDM Pro SE, UniFi OS 5 / Network 10.6. Sollte mit allen UniFi-OS-Ko
 | Geräte | Online, Status, Firmware-Update, CPU, Speicher, Temperatur, Clients, IP, LED, Neustart, PoE, Power-Cycle |
 | Clients | sperren/entsperren, trennen, vergessen, Gast freigeben – optional als Schalter; Netz-Zuordnung und Sperre hängen an einem eigenen Gerät je Client, das HA per MAC mit dem echten Gerät (Shelly, Handy …) als *Verknüpftes Gerät* verbindet |
 | Gerätegruppen | Client-Geräte auf der Integrationsseite unter eigenen Einträgen zusammenfassen („Gerätegruppe hinzufügen“): per Stichwort im Namen, einzeln gewählt oder „alle übrigen“; auf Wunsch auch Controller, Gateway, Access Points und Switches. Geräte einer Person oder eines Kindes stehen direkt dort (ab HA 2026.8) |
+| Räume | Neue Client-Geräte bekommen den Raum des verknüpften Geräts (gleiche MAC) oder einen vorhandenen Raum, dessen Name im Gerätenamen steht. Handys und andere Geräte mit zufälliger MAC bleiben ohne Raum; eigene Änderungen bleiben erhalten |
 | Logs | System-Log als Logbuch-Einträge, Tageszähler, letzte Sicherheitsmeldung, Events, optional Log-Datei |
 | Fail2Ban | auffällige öffentliche IPs automatisch in eine UniFi-Adressgruppe → Firewall blockt (IPS-Treffer sofort, HA-Login-Fehlversuche mit Schwelle, Wiederholungstäter dauerhaft) |
 | Länder-Blocking | nur erlaubte Länder + Ausnahmen (z. B. Claude) von außen, als Zonen-Policies |
@@ -376,6 +377,7 @@ Das QR-Bild liegt 15 min unter `/local/unifi_controller_vpn/<zufällig>.png` und
 | Zeitplan aktiv | an |
 | Kalender: jeder Termin = frei | z. B. *Feiertage in Österreich*, eigener Kalender „Schulfrei Sophie“ |
 | Kalender mit Textfilter + Filtertext | z. B. Familienkalender, Filter „Benjamin“ → nur Termine mit „Benjamin“ im Titel |
+| Weitere Geräte des Kindes | PC, Konsole, Tablet …: stehen auf der Integrationsseite beim Kind, zählen nicht für die Anwesenheit |
 | Anwesenheit über das Handy (optional, aufklappen) | Geräte, Ausgangs-APs, Fristen, Zusatzquellen – wie bei einer Person; erzeugt am Kinderprofil `binary_sensor … Anwesend` und je Gerät einen `device_tracker`, den du der HA-Person des Kindes zuordnest |
 
 **Welche Sperrzeit gilt?** Ist **morgen frei** – Samstag/Sonntag oder ein passender Kalendertermin

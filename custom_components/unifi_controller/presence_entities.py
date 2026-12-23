@@ -133,7 +133,8 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
         ds = self._ds
         user = self.coordinator.data.users.get(self._mac) or {
             "name": ds.name if ds else None, "hostname": ds.hostname if ds else None}
-        return client_device_info(self.coordinator.config_entry, self._mac, user)
+        return client_device_info(
+            self.coordinator.hass, self.coordinator.config_entry, self._mac, user)
 
     @property
     def _ds(self):
