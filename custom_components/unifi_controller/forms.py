@@ -583,7 +583,9 @@ HOTSPOT = FormSpec(
 
 
 def build_forms(c: UniFiCoordinator) -> dict[str, Form]:
-    specs = [DNS, PORTFORWARD, _vpn_spec(c), BAN, VOUCHER, FIRMWARE, HOTSPOT]
+    from .unnamed import UNNAMED  # noqa: PLC0415
+
+    specs = [UNNAMED, DNS, PORTFORWARD, _vpn_spec(c), BAN, VOUCHER, FIRMWARE, HOTSPOT]
     return {s.key: Form(c, s) for s in specs if s.available(c)}
 
 

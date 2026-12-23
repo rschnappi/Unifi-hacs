@@ -172,6 +172,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         self.offline: Any = None  # OfflineWatch, wird in __init__.py gesetzt
         self.traffic: Any = None  # ClientTraffic (Option), wird in __init__.py gesetzt
         self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
+        self.insights: Any = None  # Insights, wird in __init__.py gesetzt
         self.certificate: Any = None  # CertificateWatch, wird in __init__.py gesetzt
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415

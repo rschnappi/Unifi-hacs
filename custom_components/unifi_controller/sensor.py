@@ -26,6 +26,7 @@ from .certificate import CertificateSensor
 from .coordinator import UniFiConfigEntry, UniFiCoordinator, UniFiData
 from .integration import sensors as integration_sensors
 from .kid_entities import kid_entities
+from .unnamed import UnnamedSensor
 from .entity import ControllerEntity, DeviceEntity, async_add_dynamic
 from .form_entities import form_entities
 from .groups import async_add_grouped
@@ -227,6 +228,7 @@ async def async_setup_entry(
             yield SpeedtestSensor(coordinator, key, name, unit, icon)
         yield BackupSensor(coordinator)
         yield CertificateSensor(coordinator)
+        yield UnnamedSensor(coordinator)
         yield from integration_sensors(coordinator)
         for nid in wg_servers(coordinator):
             yield VpnAccessSensor(coordinator, nid)

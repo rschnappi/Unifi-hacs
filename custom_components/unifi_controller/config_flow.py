@@ -44,6 +44,9 @@ from .const import (
     CONF_CLIENT_DETAILS,
     CONF_CLIENT_SWITCHES,
     CONF_CLIENT_TRAFFIC,
+    CONF_NOTIFY_URL,
+    CONF_USAGE_ALERT,
+    CONF_WEEKLY_REPORT,
     CONF_FW_MANUAL,
     CONF_FW_MAX_AP,
     CONF_FW_MAX_SWITCH,
@@ -828,7 +831,8 @@ class UniFiControllerOptionsFlow(OptionsFlow):
                 SelectSelector(SelectSelectorConfig(options=options, multiple=True,
                                                     mode=SelectSelectorMode.LIST))
             for cat in NOTIFY_CATEGORIES
-        })
+        } | {vol.Optional(CONF_NOTIFY_URL, description={
+            "suggested_value": o.get(CONF_NOTIFY_URL, "")}, default=""): str})
         return self.async_show_form(step_id="notify", data_schema=schema)
 
     async def async_step_hotspot(
@@ -1084,6 +1088,8 @@ class UniFiControllerOptionsFlow(OptionsFlow):
             vol.Required(CONF_CLIENT_SWITCHES, default=o.get(CONF_CLIENT_SWITCHES, False)): bool,
             vol.Required(CONF_CLIENT_DETAILS, default=o.get(CONF_CLIENT_DETAILS, False)): bool,
             vol.Required(CONF_CLIENT_TRAFFIC, default=o.get(CONF_CLIENT_TRAFFIC, False)): bool,
+            vol.Required(CONF_USAGE_ALERT, default=o.get(CONF_USAGE_ALERT, False)): bool,
+            vol.Required(CONF_WEEKLY_REPORT, default=o.get(CONF_WEEKLY_REPORT, False)): bool,
             vol.Required(CONF_NEW_CLIENT_NOTIFY,
                          default=o.get(CONF_NEW_CLIENT_NOTIFY, True)): bool,
             vol.Optional(CONF_KID_NETWORKS, default=kid_default): SelectSelector(

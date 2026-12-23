@@ -30,6 +30,7 @@ async def async_setup_entry(
         yield SpeedtestButton(coordinator)
         yield BackupButton(coordinator)
         yield CleanupButton(coordinator)
+        yield ReportButton(coordinator)
         for net_id, net in coordinator.data.config.get("networks", {}).items():
             if is_wireguard(net):
                 yield RotateWireguardButton(coordinator, net_id)
@@ -187,6 +188,20 @@ class CleanupButton(ControllerEntity, ButtonEntity):
             else "Nichts aufzuräumen"
         self.coordinator.forms_status.report("Aufräumen", text)
         self.async_write_ha_state()
+
+
+class ReportButton(ControllerEntity, ButtonEntity):
+    """Wochenbericht sofort senden (auch wenn der automatische aus ist)."""
+
+    _attr_icon = "mdi:clipboard-text-clock"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: UniFiCoordinator) -> None:
+        super().__init__(coordinator, "report_run", "Wochenbericht senden")
+
+    async def async_press(self) -> None:
+        await self.coordinator.insights.async_send_report()
+        self.coordinator.forms_status.report("Wochenbericht", "Wochenbericht gesendet")
 
 
 async def async_run_speedtest(coordinator: UniFiCoordinator) -> None:
