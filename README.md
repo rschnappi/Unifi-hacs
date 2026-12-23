@@ -189,7 +189,7 @@ im Namen) tauchen **nie** in Attributen, Diagnosen oder Service-Antworten auf �
 | `unifi_controller.get_objects` | alle Objekte einer Ressource lesen (optional `filter`, `refresh`) |
 | `unifi_controller.update_object` | Felder eines Objekts ändern, Rest bleibt erhalten |
 | `unifi_controller.set_enabled` | Objekt aktivieren/deaktivieren |
-| `unifi_controller.create_object` / `delete_object` | anlegen / löschen |
+| `unifi_controller.create_object` / `delete_object` | anlegen / löschen. Neue Firewall-Regeln mit Einschränkung (Adresse, Port, Protokoll) kommen automatisch vor eine allgemeine Regel mit gegenteiliger Aktion, hinter der sie nicht wirken würden (`eingereiht_vor` in der Antwort) |
 | `unifi_controller.get_logs` | System-Log abfragen (`hours`, `category`, `filter`) |
 | `unifi_controller.ban_ip` / `unban_ip` / `get_bans` | Fail2Ban manuell |
 | `unifi_controller.set_region_blocking` | Länder-Blocking setzen/ergänzen |
@@ -466,6 +466,7 @@ data: {network: Benjamin, app: TikTok, blocked: true}
 | `sensor.netz_<gerät>_temperatur_<sensor>` | Temperaturen (CPU, Board …) |
 | `button.netz_unifi_controller_backup_erstellen` | Backup erzeugen, herunterladen, unter `/config/unifi_controller_backups/` ablegen (letzte 10) |
 | `sensor.netz_unifi_zertifikat_ablauf` | Ablauf des TLS-Zertifikats, das die Konsole ausliefert, mit Aussteller, Namen und Fingerabdruck. `konsole` listet die in UniFi OS hinterlegten Zertifikate, falls die Konsole den API-Key dafür annimmt. UniFi OS 6.1 lehnt ihn ab (HTTP 401, nur Admin-Anmeldung); der Grund steht dann in `konsole_fehler` |
+| `sensor.netz_unifi_geratesuche_blockiert` | Geräte, deren Antworten auf die Gerätesuche (mDNS: Chromecast, Drucker …) die Firewall in den letzten 24 h am Gateway geblockt hat, je Zone im Attribut `zonen` (stündlich geprüft, Gäste ausgenommen). Dazu erscheint unter *Einstellungen → Reparaturen* ein Eintrag je Zone, der die passende Regel anlegt; ist das Blocken gewollt, dort ignorieren |
 | `button.netz_unifi_verwaiste_entitaten_aufraumen` | entfernt Einträge, die HA noch führt, UniFi aber nicht mehr kennt (gelöschte Netze, Regeln, Portweiterleitungen, vergessene Clients). Attribut `verwaist` zeigt vorher, was wegkommt; nichts davon wird in UniFi geändert |
 | `sensor.netz_unifi_letztes_controller_backup` | letztes automatisches Backup des Controllers |
 

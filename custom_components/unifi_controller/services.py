@@ -18,6 +18,7 @@ from .const import DOMAIN
 from .coordinator import UniFiCoordinator
 from .flows import APP_DOMAINS, async_query
 from .logs import parse_entry
+from .policyorder import async_place
 from .region import async_apply, country_names
 from .integration import RESOURCES as INT_RESOURCES
 from .integration import (
@@ -128,7 +129,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def create_object(call: ServiceCall) -> ServiceResponse:
         c = _coordinator(hass, call)
         result = await _run(c.async_create_object(call.data[ATTR_RESOURCE], call.data["data"]))
-        return {"data": redact(result)}
+        out = {"data": redact(result)}
+        if call.data[ATTR_RESOURCE] == "firewall_policies" and isinstance(result, dict) and \
+                (before := await async_place(c, result.get("id", ""))):
+            out["eingereiht_vor"] = before
+        return out
 
     async def delete_object(call: ServiceCall) -> None:
         c = _coordinator(hass, call)

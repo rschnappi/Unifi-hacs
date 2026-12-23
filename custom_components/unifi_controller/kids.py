@@ -38,6 +38,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import UniFiApiError
 from .const import DOMAIN
+from .policyorder import async_place
 from .region import legacy_zone_id, zone_id, zone_of_network
 from .resources import is_system
 
@@ -371,7 +372,8 @@ class Kid:
                 "ipProtocolScope": {"ipVersion": "IPV4"},
                 "loggingEnabled": False,
             }
-            await self.coordinator.async_create_object(FW, body)
+            res = await self.coordinator.async_create_object(FW, body)
+            await async_place(self.coordinator, (res or {}).get("id", ""))
             _LOGGER.info("Kind %s: Policy „%s“ angelegt", self.name, body["name"])
 
     async def async_set_online(self, online: bool, reason: str = "") -> None:
