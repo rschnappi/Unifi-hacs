@@ -77,7 +77,7 @@ Drei Bereiche: **Allgemein & Schalter**, **Logs & Fail2Ban**, **Länder-Blocking
 | Schalter anlegen für | alle | welche Objektgruppen als Schalter erscheinen |
 | Sperr-Schalter für benannte Clients | aus | ein Schalter pro Client mit Namen |
 | Live-Werte für benannte Clients | aus | je Client *Online*, *Letzte Verbindung* (solange verbunden alle 15 min aktualisiert), *WLAN-Signal* (ab 3 dB Änderung) und *Verbunden mit* (Access Point/Switch-Port) am Client-Gerät |
-| Datenverbrauch und letzte Ziele je Client | aus | *Datenverbrauch heute / 7 Tage / Monat / letzter Monat* (Attribute: die letzten 31 Tage bzw. 12 Monate, Down-/Upload), *Letztes Ziel* mit den letzten Zielen und bei *Letzte Verbindung* die letzten Verbindungen mit Access Point. Quelle ist die Traffic-Auswertung des Gateways: Verkehr innerhalb eines Netzes zählt nicht mit. Listen landen nicht in der Datenbank |
+| Datenverbrauch und letzte Ziele je Client | aus | *Datenverbrauch heute / 7 Tage / Monat / letzter Monat* (Attribute: die letzten 31 Tage bzw. 12 Monate, Down-/Upload), *Letztes Ziel* mit den letzten Zielen und bei *Letzte Verbindung* die laufende und die letzten Verbindungen mit Dauer, Access Point und übertragenen Daten (auch Verkehr im Heimnetz). Quelle der Verbrauchswerte ist die Traffic-Auswertung des Gateways: Verkehr innerhalb eines Netzes zählt nicht mit. Listen landen nicht in der Datenbank |
 | Benachrichtigung bei neuem Gerät | an | siehe *Diagnose* |
 | Kindernetze | Zone „Kinder“ | App-Nutzung + App-Sperren |
 | VPN-Endpunkt | WAN-IP | Hostname für neue VPN-Zugänge |
