@@ -443,3 +443,67 @@ async def test_client_traffic_unsupported(hass, controller, caplog, make_entry, 
         await hass.async_block_till_done(wait_background_tasks=True)
     assert caplog.text.count("Datenverbrauch je Client nicht abrufbar") == 1
     assert entry.runtime_data.last_update_success
+
+
+async def test_group_warning(hass, controller, make_entry, setup):
+    """Warnung nach echter WLAN-Sitzung – nicht nach dem von UniFi hochgesetzten last_seen."""
+    import time
+
+    from conftest import AP
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    sent = async_mock_service(hass, "notify", "handy")
+    now = time.time()
+    user, h = controller.data["rest/user"], 3600
+    sessions = {PLUG: now - 20 * h}
+    controller.data["stat/session"] = lambda _p, pl: [
+        {"mac": pl["mac"], "assoc_time": sessions[pl["mac"]], "duration": 10, "ap_mac": AP},
+        {"mac": pl["mac"], "assoc_time": now - 90 * h, "duration": 89 * h}] \
+        if pl["mac"] in sessions else []
+    user[2]["last_seen"] = now - h
+    entry = make_entry(client_details=True, notify_offline=["handy"])
+    await setup(entry)
+    await _add_group(hass, entry, warn_hours=48)
+    sid = next(s.subentry_id for s in entry.subentries.values() if s.title == "Strom")
+
+    async def cycle():
+        entry.runtime_data._force_config = True
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    def overdue():
+        return hass.states.get(eid(hass, entry, "binary_sensor", f"group_overdue_{sid}")).state
+
+    await cycle()
+    assert overdue() == "off" and not sent
+    seen = hass.states.get(eid(hass, entry, "sensor", f"client_last_seen_{PLUG}")).state
+    from datetime import datetime
+    assert abs(datetime.fromisoformat(seen).timestamp() - (now - 20 * h + 10)) < 2
+
+    # letzte echte Verbindung vor 60 h → genau eine Meldung, auch nach dem Neuladen
+    sessions[PLUG] = now - 60 * h
+    entry.runtime_data.offline._checked.clear()
+    await cycle()
+    await cycle()
+    assert overdue() == "on"
+    assert len(sent) == 1
+    assert "Strom: 1 Gerät meldet sich nicht" in sent[0].data["title"]
+    assert "Steckdose X (zuletzt" in sent[0].data["message"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await cycle()
+    assert overdue() == "on" and len(sent) == 1
+
+    # wieder da
+    controller.data["stat/sta"].append({"mac": PLUG, "ap_mac": AP, "last_seen": time.time()})
+    await cycle()
+    assert overdue() == "off" and len(sent) == 2
+    assert "Steckdose X wieder da" in sent[1].data["title"]
+    controller.data["stat/sta"].pop()
+
+    # Warnung abschalten → Sensor weg
+    flow = await entry.start_subentry_reconfigure_flow(hass, sid)
+    await hass.config_entries.subentries.async_configure(
+        flow["flow_id"], {**GROUP, "warn_hours": 0})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert eid(hass, entry, "binary_sensor", f"group_overdue_{sid}") is None

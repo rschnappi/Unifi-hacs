@@ -56,6 +56,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
 
     coordinator.port_errors = PortErrors(hass, entry.entry_id)
     await coordinator.port_errors.async_load()
+    from .offline import OfflineWatch, async_remove_stale_entities  # noqa: PLC0415
+
+    coordinator.offline = OfflineWatch(coordinator)
     if entry.options.get(CONF_CLIENT_TRAFFIC):
         from .traffic import ClientTraffic  # noqa: PLC0415
 
@@ -76,7 +79,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UniFiConfigEntry) -> boo
     await coordinator.hotspot.async_setup()
     entry.async_on_unload(coordinator.hotspot.async_unload)
 
+    async_remove_stale_entities(hass, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await coordinator.offline.async_setup()
     async_unexpose_switches(hass, entry)
     async_assign_areas(hass, entry, {
         d.id: mac for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)

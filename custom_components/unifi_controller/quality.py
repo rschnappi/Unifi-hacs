@@ -245,17 +245,14 @@ class ClientLastSeen(_ClientLive, SensorEntity):
 
     def __init__(self, coordinator: UniFiCoordinator, mac: str) -> None:
         super().__init__(coordinator, mac, f"client_last_seen_{mac}", "Letzte Verbindung")
-        self._seen = 0.0       # neuester bekannter Zeitpunkt
         self._shown = 0.0
         self._update()
 
     def _update(self) -> None:
-        user = self.coordinator.data.users.get(self._mac, {})
-        client = self.client
-        self._seen = max(self._seen, *(_number((src or {}).get("last_seen")) or 0
-                                       for src in (user, client)))
-        if client is None or self._seen - self._shown >= SEEN_STEP:
-            self._shown = self._seen
+        watch = self.coordinator.offline
+        seen = watch.seen(self._mac)
+        if not watch.is_online(self._mac) or abs(seen - self._shown) >= SEEN_STEP:
+            self._shown = seen
 
     @callback
     def _handle_coordinator_update(self) -> None:

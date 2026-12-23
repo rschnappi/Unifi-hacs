@@ -20,6 +20,7 @@ NOTIFY_CATEGORIES: dict[str, str] = {
     "kids": "Kinder",
     "presence": "Anwesenheit",
     "hotspot": "Hotspot-Gäste (Freigabe)",
+    "offline": "Geräte offline (Warnung einer Gerätegruppe)",
 }
 PERSISTENT = "persistent_notification"
 # Dienste, die keine eigenen Empfänger sind

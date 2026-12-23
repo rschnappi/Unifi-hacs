@@ -561,6 +561,8 @@ notify:
           - updates
           - kids
           - presence
+          - hotspot
+          - offline
     title:
       required: true
       selector:
