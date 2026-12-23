@@ -1,16 +1,13 @@
 """Entitäten einer Person (Gerät „Person <Name>“) + device_tracker je Gerät."""
 from __future__ import annotations
 
-import inspect
 import time
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -115,7 +112,7 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
 
     def __init__(self, coordinator: UniFiCoordinator, person: Person, mac: str) -> None:
         super().__init__(coordinator, person)
-        self._mac = mac
+        self._mac = self.client_mac = mac
         self._uid = f"{coordinator.config_entry.entry_id}_person_{person.subentry_id}_{mac}"
         self._attr_mac_address = mac
         self._attr_name = "Anwesenheit"
@@ -183,40 +180,12 @@ class PersonDeviceTracker(PersonEntity, ScannerEntity):
 
 
 def tracker_entities(coordinator: UniFiCoordinator) -> list[PersonDeviceTracker]:
-    """Tracker je Gerät – ohne Subentry: sie teilen sich das Gerät mit Netz-Zuordnung und
-    Client-Sperre, und ein Gerät darf nur zu einem Subentry gehören."""
+    """Tracker je Gerät – sie teilen sich das Gerät mit Netz-Zuordnung und Client-Sperre;
+    den Untereintrag bestimmt für alle gemeinsam groups.py."""
     manager = getattr(coordinator, "presence", None)
     return [PersonDeviceTracker(coordinator, person, mac)
             for person in (manager.persons.values() if manager else ())
             for mac in person.macs]
-
-
-def async_prepare_trackers(hass: HomeAssistant, coordinator: UniFiCoordinator) -> None:
-    """Tracker (und ihre Geräte) aus Versionen bis 0.39 aus dem Subentry lösen, bevor die
-    Plattformen starten – sonst entfernt HA sie beim Verschieben des Geräts. Tracker gelöschter
-    Personen/Geräte werden entfernt (früher erledigte das der Subentry)."""
-    entry = coordinator.config_entry
-    valid = {t.unique_id for t in tracker_entities(coordinator)}
-    ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
-    can_move = "new_config_subentry_id" in inspect.signature(
-        dev_reg.async_update_device).parameters
-    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
-        if ent.domain != "device_tracker" or \
-                not ent.unique_id.startswith(f"{entry.entry_id}_person_"):
-            continue
-        if ent.unique_id not in valid:
-            ent_reg.async_remove(ent.entity_id)
-            continue
-        if ent.config_subentry_id is None:
-            continue
-        ent_reg.async_update_entity(ent.entity_id, config_subentry_id=None)
-    if not can_move:
-        return
-    # Geräte mit MAC in einem Subentry stammen nur von den Trackern
-    for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
-        if getattr(device, "config_subentry_id", None) is not None and \
-                getattr(device, "connections", None):
-            dev_reg.async_update_device(device.id, new_config_subentry_id=None)
 
 
 def presence_entities(coordinator: UniFiCoordinator, platform: str) -> dict[str, list]:

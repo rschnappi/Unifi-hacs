@@ -168,6 +168,7 @@ class UniFiCoordinator(DataUpdateCoordinator[UniFiData]):
         from .tunnel import TunnelWatch  # noqa: PLC0415
 
         self.tunnels = TunnelWatch(self)
+        self.client_groups: dict[str, str | None] | None = {}   # MAC → Untereintrag (groups.py)
         self.kids: Any = None  # KidManager, wird in __init__.py gesetzt
         from .firmware import FirmwareManager  # noqa: PLC0415
 
