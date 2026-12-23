@@ -122,6 +122,21 @@ Alle Schalter dieser Integration (Firewall, Netze, WLANs, VPN, Sperren, Kinder-I
 lahmlegen. Beim Update auf 0.41 werden frühere Freigaben einmalig zurückgenommen. Wer einen Schalter doch per Sprache
 bedienen will, gibt ihn danach unter *Einstellungen → Sprachassistenten → Verfügbar machen* frei.
 
+### Benachrichtigungen selbst verteilen
+
+Unter *Konfigurieren → Benachrichtigungen* gibt es je Kategorie eine Empfängerliste. Wer die Empfänger lieber im Dashboard
+wählt, trägt dort ein eigenes **Skript** ein. Es wird für jede Meldung mit diesen Variablen aufgerufen:
+
+| Variable | Inhalt |
+| --- | --- |
+| `kategorie` | `new_device`, `internet`, `security`, `updates`, `kids`, `presence`, `hotspot`, `offline`, `usage` oder `report` |
+| `titel`, `nachricht` | Text |
+| `tag` | gleicher Tag = neuere Meldung ersetzt die ältere |
+| `daten` | alles für `data` der Handy-App, z. B. `actions` (Knöpfe), `priority`, `clickAction` |
+
+`daten` muss unverändert an die Handy-App weitergehen, sonst fehlen die Knöpfe (Mehr Zeit, WLAN-Gäste). Fehlt das Skript
+oder scheitert es, gelten die eingestellten Empfänger.
+
 ### Dashboard-Formulare
 
 Was sonst nur per Dienst geht, lässt sich direkt im Dashboard bedienen. Jedes Formular hat (optional) eine Auswahl

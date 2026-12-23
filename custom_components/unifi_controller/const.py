@@ -31,6 +31,7 @@ CONF_CLIENT_TRAFFIC = "client_traffic"
 CONF_USAGE_ALERT = "usage_alert"
 CONF_WEEKLY_REPORT = "weekly_report"
 CONF_NOTIFY_URL = "notify_url"
+CONF_NOTIFY_SCRIPT = "notify_script"
 CONF_CONFIG_INTERVAL = "config_interval"
 CONF_SWITCH_GROUPS = "switch_groups"
 
