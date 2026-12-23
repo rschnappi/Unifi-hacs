@@ -44,6 +44,7 @@ from .const import (
     CONF_CLIENT_DETAILS,
     CONF_CLIENT_SWITCHES,
     CONF_CLIENT_TRAFFIC,
+    CONF_NOTIFY_SCRIPT,
     CONF_NOTIFY_URL,
     CONF_USAGE_ALERT,
     CONF_WEEKLY_REPORT,
@@ -821,7 +822,8 @@ class UniFiControllerOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Empfänger je Benachrichtigungs-Kategorie."""
         if user_input is not None:
-            return self.async_create_entry(data={**self.config_entry.options, **user_input})
+            return self.async_create_entry(data={
+                **self.config_entry.options, CONF_NOTIFY_SCRIPT: None, **user_input})
         o = self.config_entry.options
         targets = notify_targets(self.hass)
         options = [SelectOptionDict(value=k, label=v) for k, v in targets.items()]
@@ -832,7 +834,10 @@ class UniFiControllerOptionsFlow(OptionsFlow):
                                                     mode=SelectSelectorMode.LIST))
             for cat in NOTIFY_CATEGORIES
         } | {vol.Optional(CONF_NOTIFY_URL, description={
-            "suggested_value": o.get(CONF_NOTIFY_URL, "")}, default=""): str})
+            "suggested_value": o.get(CONF_NOTIFY_URL, "")}, default=""): str,
+              vol.Optional(CONF_NOTIFY_SCRIPT, description={
+                  "suggested_value": o.get(CONF_NOTIFY_SCRIPT)}): EntitySelector(
+                      EntitySelectorConfig(domain="script"))})
         return self.async_show_form(step_id="notify", data_schema=schema)
 
     async def async_step_hotspot(
