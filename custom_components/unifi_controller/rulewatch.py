@@ -15,7 +15,7 @@ from collections.abc import Callable
 import logging
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 
 from .const import EVENT_RULE_CHANGE
 from .resources import LOCAL_FIELDS, VOLATILE, is_secret, is_system, object_name
@@ -41,6 +41,31 @@ IGNORE = VOLATILE | LOCAL_FIELDS | {
     "x_iapp_key", "wpa3_transition_initial_setup", "minrate_setting_preference",
 }
 MAX_PER_POLL = 100
+VERBS = {"added": "angelegt", "modified": "geändert", "deleted": "gelöscht"}
+FIELD_NAMES = {
+    "name": "Name", "description": "Beschreibung", "items": "Einträge", "action": "Aktion",
+    "source": "Quelle", "destination": "Ziel", "protocol": "Protokoll", "schedule": "Zeitplan",
+    "logging": "Protokollierung", "src": "Quelle", "fwd": "Ziel-IP", "fwd_port": "Ziel-Port",
+    "dst_port": "Port außen", "domains": "Domains", "target_devices": "Geräte",
+    "network_id": "Netz", "passphrase": "Passwort", "(geheim)": "Passwort/Schlüssel",
+}
+
+
+def describe_change(change: dict[str, Any]) -> str:
+    """Eine Zeile Klartext, z. B. „Firewall-Policy „Gäste“ ausgeschaltet“."""
+    what = f"{change.get('typ')} „{change.get('name')}“"
+    kind = change.get("aenderung")
+    fields = list(change.get("geaenderte_felder") or [])
+    if kind != "modified":
+        return f"{what} {VERBS.get(str(kind), kind)}"
+    parts = []
+    if "enabled" in fields and isinstance(change.get("aktiv"), bool):
+        parts.append("eingeschaltet" if change["aktiv"] else "ausgeschaltet")
+        fields.remove("enabled")
+    if fields:
+        names = dict.fromkeys(FIELD_NAMES.get(f, f) for f in fields)
+        parts.append(f"geändert ({', '.join(names)})")
+    return f"{what} {' und '.join(parts) or 'geändert'}"
 
 
 def _clean(obj: dict) -> dict:
@@ -83,11 +108,12 @@ class RuleWatcher:
         self.entry_id = entry_id
         self._seen: dict[str, dict[str, dict]] | None = None
         self._empty_once: set[str] = set()
-        self._listeners: list[Callable[[dict[str, Any]], None]] = []
+        self._listeners: list[Callable[[dict[str, Any], Context], None]] = []
         self.last: list[dict[str, Any]] = []
 
     @callback
-    def async_add_listener(self, cb: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+    def async_add_listener(
+            self, cb: Callable[[dict[str, Any], Context], None]) -> Callable[[], None]:
         self._listeners.append(cb)
         return lambda: self._listeners.remove(cb)
 
@@ -124,11 +150,13 @@ class RuleWatcher:
                             len(changes), MAX_PER_POLL)
             changes = changes[:MAX_PER_POLL]
         for change in changes:
-            _LOGGER.info("Regeländerung: %s %s „%s“ %s", change["typ"], change["aenderung"],
-                         change["name"], ", ".join(change["geaenderte_felder"]))
-            self.hass.bus.async_fire(EVENT_RULE_CHANGE, {"entry_id": self.entry_id, **change})
+            change["zusammenfassung"] = describe_change(change)
+            _LOGGER.info("Regeländerung: %s", change["zusammenfassung"])
+            ctx = Context()  # „Was ist passiert“ der Event-Entität zeigt diese Änderung
+            self.hass.bus.async_fire(EVENT_RULE_CHANGE, {"entry_id": self.entry_id, **change},
+                                     context=ctx)
             for cb in list(self._listeners):
-                cb(change)
+                cb(change, ctx)
         if changes:
             self.last = (changes + self.last)[:20]
         return changes

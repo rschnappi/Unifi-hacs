@@ -37,6 +37,7 @@ class LogEvent(ControllerEntity, EventEntity):
 
     _attr_event_types = EVENT_TYPES
     _attr_icon = "mdi:text-box-search"
+    _attr_translation_key = "log_event"
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         super().__init__(coordinator, "log_event", "Log")
@@ -69,6 +70,7 @@ class AlertEvent(ControllerEntity, EventEntity):
 
     _attr_event_types = EVENT_TYPES + ["ha_login"]
     _attr_icon = "mdi:alert-decagram"
+    _attr_translation_key = "alert_event"
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         super().__init__(coordinator, "alert_event", "Sicherheit")
@@ -99,6 +101,7 @@ class AlertEvent(ControllerEntity, EventEntity):
 class Fail2BanEvent(ControllerEntity, EventEntity):
     _attr_event_types = ["ban", "unban"]
     _attr_icon = "mdi:shield-alert"
+    _attr_translation_key = "fail2ban_event"
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         super().__init__(coordinator, "fail2ban_event", "Fail2Ban")
@@ -130,6 +133,7 @@ class RuleChangeEvent(ControllerEntity, EventEntity):
 
     _attr_event_types = ["added", "modified", "deleted"]
     _attr_icon = "mdi:file-document-edit"
+    _attr_translation_key = "rule_change_event"
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         super().__init__(coordinator, "rule_change_event", "Regeländerung")
@@ -145,8 +149,9 @@ class RuleChangeEvent(ControllerEntity, EventEntity):
         self.async_on_remove(self.coordinator.rules.async_add_listener(self._handle))
 
     @callback
-    def _handle(self, change: dict[str, Any]) -> None:
+    def _handle(self, change: dict[str, Any], ctx: Context) -> None:
         data = {k: v for k, v in change.items() if k != "aenderung"}
+        self.async_set_context(ctx)
         self._trigger_event(change["aenderung"], data)
         self.async_write_ha_state()
 
@@ -159,6 +164,7 @@ class HotspotEvent(ControllerEntity, EventEntity):
     """Hotspot: Gast angemeldet, eigenes WLAN-Passwort, Freigabe-Anfrage, zugelassen/abgelehnt."""
 
     _attr_icon = "mdi:account-wifi"
+    _attr_translation_key = "hotspot_event"
 
     def __init__(self, coordinator: UniFiCoordinator) -> None:
         from .hotspot import EVENT_TYPES  # noqa: PLC0415
