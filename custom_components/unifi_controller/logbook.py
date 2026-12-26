@@ -17,6 +17,7 @@ from homeassistant.components.logbook import (
 from homeassistant.core import Event, HomeAssistant, callback
 
 from .const import DOMAIN, EVENT_ALERT, EVENT_BAN, EVENT_LOG, EVENT_PRESENCE, EVENT_RULE_CHANGE
+from .rulewatch import describe_change
 
 ICONS = {
     "BLOCKED_BY_FIREWALL": "mdi:wall-fire",
@@ -130,11 +131,8 @@ def async_describe_events(
     @callback
     def describe_rule(event: Event) -> dict[str, str]:
         d = event.data
-        verb = {"added": "angelegt", "modified": "geändert", "deleted": "gelöscht"}.get(
-            d.get("aenderung"), d.get("aenderung"))
-        fields = ", ".join(d.get("geaenderte_felder") or [])
-        return {LOGBOOK_ENTRY_NAME: f"{d.get('typ')} „{d.get('name')}“ {verb}",
-                LOGBOOK_ENTRY_MESSAGE: f"Felder: {fields}" if fields else "",
+        return {LOGBOOK_ENTRY_NAME: d.get("zusammenfassung") or describe_change(d),
+                LOGBOOK_ENTRY_MESSAGE: "",
                 LOGBOOK_ENTRY_ICON: "mdi:file-document-edit"}
 
     async_describe_event(DOMAIN, EVENT_RULE_CHANGE, describe_rule)

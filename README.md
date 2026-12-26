@@ -181,7 +181,8 @@ Vorgaben für Dauer, Download/Upload (kbit/s), Datenvolumen (MB) und – ab Netw
 Bei jedem Konfigurationsabruf vergleicht die Integration den Stand mit dem vorherigen und meldet jede Änderung
 – auch über HA selbst gemachte – als Ereignis `event.netz_unifi_regelanderung` (`added`/`modified`/`deleted`),
 als Bus-Event `unifi_controller_rule_change` und im Logbuch. Attribute: `typ`, `name`, `id`, `aktiv`,
-`geaenderte_felder` (nur Feldnamen, nie Werte; Passwort-Felder als „(geheim)“). Vom System angelegte Regeln
+`geaenderte_felder` (nur Feldnamen, nie Werte; Passwort-Felder als „(geheim)“),
+`zusammenfassung` (Klartext, z. B. „Firewall-Policy „Gäste“ ausgeschaltet“ – steht auch unter „Was ist passiert“). Vom System angelegte Regeln
 zählen nicht. Der erste Abruf nach dem Start merkt sich nur den Stand; verschwinden alle Objekte eines Typs, wird
 das erst beim zweiten Abruf geglaubt.
 
